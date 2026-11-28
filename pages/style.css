@@ -647,3 +647,14 @@ body[data-page="scan-results"] .manual-listing-form button:hover:not(:disabled),
   body[data-page] > header { flex-wrap: wrap; padding-block: .75rem; }
   .profile-nav { flex-wrap: wrap; gap: .75rem 1rem; }
 }
+
+/* Keep utility controls readable on narrow workspace pages. */
+.app-main .app-title-row { flex-wrap: wrap; }
+.app-main :is(button, a, summary):focus-visible,
+.profile-page :is(button, a, input):focus-visible { outline-color: #23734f; }
+.profile-page .danger-outline { border-color: #dca6a6; }
+@media (max-width: 600px) {
+  .app-panel, .scan-list-panel, .scan-detail-panel { padding: 1rem; }
+  .app-main .app-stats { gap: .75rem; }
+  .app-main .app-stats article { padding: .875rem; }
+}
