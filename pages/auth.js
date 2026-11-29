@@ -1626,7 +1626,162 @@ async function initializeAdminOperations(user) {
     more.addEventListener('click',()=>{pageSize+=30;renderRows();});
     renderRows();
   };
-  await Promise.all([load(),loadProviderResearch()]);
+
+  const loadSubmissionAudit=async()=>{
+    const root=document.getElementById('audit-results');
+    const feedback=document.getElementById('audit-feedback');
+    const search=document.getElementById('audit-search');
+    const filter=document.getElementById('audit-filter');
+    if(!root||!feedback||!search||!filter)return;
+    const {data,error}=await withTimeout(supabase.functions.invoke('case-admin',{
+      method:'POST',body:{action:'list_submission_audit'}
+    }),20000).catch(()=>({data:null,error:true}));
+    if(error||!Array.isArray(data?.items)){
+      feedback.textContent='Submission audit unavailable. No provider approval should be inferred.';return;
+    }
+    const items=data.items;
+    const emailLabels={
+      accepted_by_provider:'Provider accepts email',
+      rejected_by_provider:'Email not accepted',
+      candidate_unverified:'Possible email route, unverified',
+      unverified:'Email route not confirmed'
+    };
+    const agentLabels={
+      explicitly_supported:'Agent explicitly supported',
+      conditional_policy:'Agent allowed conditionally',
+      customer_must_complete:'Customer must complete',
+      not_supported:'Agent not supported',
+      unverified:'Agent status unverified'
+    };
+    const updateCounts=()=>{
+      const statuses=items.map(i=>i.audit?.email_submission_status||'unverified');
+      appText('audit-total',String(items.length));
+      appText('audit-email-approved',String(statuses.filter(s=>s==='accepted_by_provider').length));
+      appText('audit-email-rejected',String(statuses.filter(s=>s==='rejected_by_provider').length));
+      appText('audit-email-leads',String(statuses.filter(s=>s==='candidate_unverified').length));
+      appText('audit-agent-policy',String(items.filter(i=>['explicitly_supported','conditional_policy'].includes(i.audit?.authorized_agent_status)).length));
+    };
+    const optionControl=(choices,value)=>{
+      const control=document.createElement('select');
+      for(const [key,title] of choices){
+        const option=document.createElement('option');option.value=key;option.textContent=title;
+        if(key===value)option.selected=true;
+        control.append(option);
+      }
+      return control;
+    };
+    const controlField=(form,name,control)=>{
+      const label=document.createElement('label');
+      label.textContent=name;
+      label.append(control);form.append(label);
+      return control;
+    };
+    const render=()=>{
+      const term=search.value.trim().toLowerCase();
+      const matches=items.filter(item=>
+        (!term||(item.name+' '+item.site_slug).toLowerCase().includes(term))&&
+        (!filter.value||(item.audit?.email_submission_status||'unverified')===filter.value));
+      feedback.textContent=matches.length+' providers shown. Research status is separate from permission to deliver customer requests.';
+      root.replaceChildren();
+      for(const item of matches){
+        const audit=item.audit||{};
+        const details=document.createElement('details');
+        details.className='provider-channel-editor';
+        const summary=document.createElement('summary');
+        const describe=()=>item.name+' · '+(emailLabels[item.audit?.email_submission_status]||emailLabels.unverified)+
+          ' · '+(agentLabels[item.audit?.authorized_agent_status]||agentLabels.unverified);
+        summary.textContent=describe();
+        const form=document.createElement('form');
+        form.className='provider-channel-form';
+        const status=controlField(form,'Email submission status',
+          optionControl(Object.entries(emailLabels),audit.email_submission_status||'unverified'));
+        const agent=controlField(form,'Authorized agent status',
+          optionControl(Object.entries(agentLabels),audit.authorized_agent_status||'unverified'));
+        const actions=[
+          ['unknown','Unknown'],['email_confirmation','Customer email confirmation'],
+          ['phone_verification','Customer phone verification'],
+          ['captcha_or_form','CAPTCHA or manual form'],
+          ['customer_form','Customer-facing form']
+        ];
+        const customer=controlField(form,'Customer participation',optionControl(actions,audit.customer_action||'unknown'));
+        const candidate=document.createElement('input');
+        candidate.type='email';candidate.autocomplete='off';candidate.maxLength=254;
+        candidate.placeholder='Only enter a provider-published address';
+        candidate.value=audit.candidate_email||'';
+        controlField(form,'Provider email (candidate until verified)',candidate);
+        const evidence=document.createElement('input');evidence.type='url';evidence.maxLength=1500;
+        evidence.placeholder='https://provider.example/privacy';
+        evidence.value=audit.evidence_url||'';
+        controlField(form,'Evidence URL',evidence);
+        const sources=[
+          ['none','No evidence yet'],['provider_policy','Provider policy or removal page'],
+          ['provider_correspondence','Provider reply'],['independent_guide','Third-party research'],
+          ['government_reference','Government source']
+        ];
+        const basis=controlField(form,'Evidence class',
+          optionControl(sources,audit.evidence_type||'none'));
+        const notes=document.createElement('textarea');notes.rows=3;notes.maxLength=2000;
+        notes.value=audit.review_notes||'';
+        controlField(form,'Audit notes and authorization limits',notes);
+        const channel=document.createElement('p');channel.className='app-hint';
+        channel.textContent='Registered channel: '+item.accepted_channel+
+          '. Automated delivery: '+(item.automated_delivery_approved?'enabled':'disabled')+
+          '. This audit cannot change the delivery setting.';
+        form.prepend(channel);
+        const sourceLink=audit.evidence_url;
+        if(sourceLink){
+          try{
+            const url=new URL(sourceLink);
+            if(url.protocol==='https:'){
+              const link=document.createElement('a');link.href=url.href;
+              link.target='_blank';link.rel='noopener noreferrer';
+              link.textContent='Open research evidence';
+              form.prepend(link);
+            }
+          }catch{}
+        }
+        const button=document.createElement('button');button.type='submit';
+        button.className='listing-secondary';button.textContent='Save audit';
+        const result=document.createElement('small');result.setAttribute('role','status');
+        form.append(button,result);
+        form.addEventListener('submit',async event=>{
+          event.preventDefault();
+          button.disabled=true;result.textContent='Saving…';
+          const payload={
+            action:'save_submission_audit',site_slug:item.site_slug,
+            email_submission_status:status.value,authorized_agent_status:agent.value,
+            customer_action:customer.value,candidate_email:candidate.value.trim(),
+            evidence_url:evidence.value.trim(),evidence_type:basis.value,
+            review_notes:notes.value.trim()
+          };
+          const {data:updated,error:saveError}=await supabase.functions.invoke('case-admin',{
+            method:'POST',body:payload
+          });
+          if(saveError||!updated?.audit){
+            result.textContent=updated?.error||'Unable to save research audit.';
+            button.disabled=false;return;
+          }
+          item.audit=updated.audit;
+          summary.textContent=describe();
+          updateCounts();
+          result.textContent='Audit saved. Customer coverage and automatic submission remain unchanged.';
+          button.disabled=false;
+        });
+        details.append(summary,form);
+        details.addEventListener('toggle',()=>{
+          if(!details.open)return;
+          for(const other of root.querySelectorAll('details')){
+            if(other!==details)other.open=false;
+          }
+        });
+        root.append(details);
+      }
+    };
+    search.addEventListener('input',render);
+    filter.addEventListener('change',render);
+    updateCounts();render();
+  };
+  await Promise.all([load(),loadProviderResearch(),loadSubmissionAudit()]);
 }
 
 try {
