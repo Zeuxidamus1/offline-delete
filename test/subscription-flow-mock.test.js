@@ -26,7 +26,7 @@ function scene(){
   customer_memberships:[],subscription_checkout_attempts:[],
   subscription_refund_requests:[],subscription_billing_events:[],subscription_cases:[]
  };
- let refundPosts=0,checkoutPosts=0,subDeletes=0;
+ let refundPosts=0,checkoutPosts=0,subDeletes=0,refundReadStatus='succeeded';
  const now=Math.floor(Date.now()/1000);
  const invoice={id:'in_test',subscription:'sub_test',status:'paid',paid:true,
   billing_reason:'subscription_create',amount_paid:1299,
@@ -149,12 +149,12 @@ function scene(){
   if(path==='/v1/refunds'&&method==='POST'){
    refundPosts++;return response({id:'re_test',status:'succeeded'});
   }
-  if(path==='/v1/refunds/re_test')return response({id:'re_test',status:'succeeded'});
+  if(path==='/v1/refunds/re_test')return response({id:'re_test',status:refundReadStatus});
   throw Error('Unexpected simulated Stripe request: '+method+' '+path);
  }
  return {data,invoice,stripeSub,sessions,createClient,fakeFetch,requests,
   get refundPosts(){return refundPosts},get checkoutPosts(){return checkoutPosts},
-  get subDeletes(){return subDeletes}};
+  get subDeletes(){return subDeletes},setRefundReadStatus(value){refundReadStatus=value;}};
 }
 
 let edgeCounter=0;
@@ -351,5 +351,34 @@ test('signed refund updates reconcile processing to confirmed without new refund
  assert.equal(result.status,200);
  assert.equal(result.body.refund_status,'succeeded');
  assert.equal(ctx.data.subscription_refund_requests[0].status,'succeeded');
+ assert.equal(ctx.refundPosts,0);
+});
+
+test('repeated Basic checkout reuses a verified open session without creating duplicate checkout',async()=>{
+ const ctx=scene(),handler=await loadEdge('subscription-checkout',ctx);
+ const first=await call(handler,'POST',{});
+ const second=await call(handler,'POST',{});
+ assert.equal(first.status,200);
+ assert.equal(second.status,200);
+ assert.equal(first.body.checkout_url,second.body.checkout_url);
+ assert.equal(ctx.checkoutPosts,1);
+ assert.equal(ctx.data.subscription_checkout_attempts.length,1);
+});
+
+test('saved successful refund is rechecked with Stripe and pending is not displayed as success',async()=>{
+ const ctx=scene();
+ ctx.data.customer_memberships.push({id:'member_test',user_id:USER,status:'canceled',
+  stripe_subscription_id:'sub_test',stripe_customer_id:'cus_test',created_at:new Date().toISOString()});
+ ctx.stripeSub.status='canceled';
+ ctx.stripeSub.canceled_at=Math.floor(Date.now()/1000)-DAY;
+ ctx.data.subscription_refund_requests.push({id:'refund_row',user_id:USER,
+  stripe_invoice_id:'in_test',stripe_subscription_id:'sub_test',
+  stripe_refund_id:'re_test',status:'succeeded',requested_at:new Date().toISOString()});
+ ctx.setRefundReadStatus('pending');
+ const handler=await loadEdge('subscription-cancel',ctx);
+ const result=await call(handler,'POST',{});
+ assert.equal(result.status,200);
+ assert.equal(result.body.refund_status,'submitted');
+ assert.equal(ctx.data.subscription_refund_requests[0].status,'submitted');
  assert.equal(ctx.refundPosts,0);
 });
