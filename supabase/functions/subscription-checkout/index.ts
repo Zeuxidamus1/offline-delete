@@ -59,7 +59,12 @@ Deno.serve(async request=>{
   if(previous){
    oldSession=previous.stripe_session_id;
    const old=await stripe("checkout/sessions/"+encodeURIComponent(oldSession!),cfg.secret);
-   if(old.status==="complete")return json({error:"Previous checkout is being verified. Refresh later."},409);
+   if(old.status==="complete"){
+    const previouslyCanceled=(members||[]).some((m:any)=>
+      m.status==="canceled"&&m.stripe_subscription_id===old.subscription);
+    if(!previouslyCanceled)
+      return json({error:"Previous checkout is being verified. Refresh later."},409);
+   }
    if(old.status==="open"){
     if(previous.plan_code===choice.plan_code&&typeof old.url==="string"&&old.url.startsWith("https://checkout.stripe.com/"))
      return json({checkout_url:old.url});
