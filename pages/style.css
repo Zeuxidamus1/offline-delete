@@ -883,3 +883,29 @@ body[data-page="scan-results"] .manual-listing-form button:hover:not(:disabled),
 .subscription-refund-terms{font-size:.82rem;color:#496754;margin:.65rem 0}
 #subscription-cancel-result{font-size:.85rem;font-weight:650;color:#244c32}
 #subscription-cancel-result[hidden]{display:none!important}
+
+
+/* Verified billing, refund review and account activity */
+.billing-actions{display:flex;flex-wrap:wrap;gap:.65rem}
+.billing-subheading{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin:1.4rem 0 .8rem}
+.billing-subheading h3{margin:0}
+.billing-subheading select{border:1px solid #cbd8d0;border-radius:.5rem;background:#fff;color:#203b2d;padding:.55rem;min-height:40px}
+.billing-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:.75rem;margin:1.25rem 0}
+.billing-metric{display:flex;flex-direction:column;gap:.25rem;border:1px solid #d4e1d8;background:#f8fbf8;border-radius:.75rem;padding:1rem}
+.billing-metric strong{color:#163f29;font-size:1.5rem;font-variant-numeric:tabular-nums}
+.billing-metric-label{font-size:.79rem;color:#486854}
+.billing-list{display:grid;gap:.65rem;margin:.65rem 0 1.2rem}
+.billing-record{border:1px solid #d7e4d9;background:#fff;border-radius:.8rem;padding:1rem;min-width:0;overflow-wrap:anywhere}
+.billing-record-title{display:flex;justify-content:space-between;gap:.75rem;align-items:center;flex-wrap:wrap}
+.billing-record-title strong{color:#183d2c}
+.billing-record p{margin:.4rem 0 0;color:#536d5c;font-size:.88rem;line-height:1.5}
+.billing-record .billing-record-meta{font-size:.78rem;color:#687f6c}
+.billing-status{display:inline-flex;align-items:center;background:#edf4ef;color:#28583e;border-radius:2rem;font-size:.73rem;padding:.3rem .55rem;font-weight:700;text-transform:capitalize}
+.billing-note-label{display:block;font-size:.8rem;color:#355c41;margin:.8rem 0 .3rem;font-weight:700}
+.billing-review-note{width:100%;max-width:100%;border:1px solid #c9d8cf;border-radius:.5rem;padding:.7rem;resize:vertical;min-height:4rem;font:inherit}
+.billing-note-status{display:block;color:#3e624b;font-size:.8rem;margin-top:.5rem}
+.billing-account-details{margin-top:1.5rem;border-top:1px solid #d8e6dc;padding-top:1.2rem}
+.billing-account-details h3{font-size:1rem;margin:1.2rem 0 .65rem}
+.site-legal-footer nav{justify-content:center}
+.legal-document blockquote{border-left:3px solid #78a78e;margin:.75rem 0;padding:.7rem 1rem;background:#f1f6f1;color:#244c33;line-height:1.65}
+@media(max-width:640px){.billing-actions{width:100%}.billing-actions button{flex:1}.billing-subheading{align-items:flex-start;flex-direction:column}}
