@@ -2467,7 +2467,7 @@ async function initializeAdminOperations(user) {
 
 try {
   const { data: { user }, error } = await withTimeout(auth.getUser());
-  if (page !== 'home' && page !== 'why' && page !== 'faq' && page !== 'profile' && !appPageNames.has(page)) {
+  if (page !== 'home' && page !== 'why' && page !== 'faq' && page !== 'refund-policy' && page !== 'profile' && !appPageNames.has(page)) {
     // Supabase dispatches callback auth events on the next task.
     if (page === 'signin' && callback.searchParams.has('code')) {
       await new Promise(resolve => setTimeout(resolve, 0));
@@ -2478,7 +2478,7 @@ try {
     } else if (user && !recoveryUserId) {
       go(home);
     }
-  } else if ((page === 'home' || page === 'why' || page === 'faq') && !user) {
+  } else if ((page === 'home' || page === 'why' || page === 'faq' || page === 'refund-policy') && !user) {
     // The homepage is public. Visitors may browse and use the account card without a session.
   } else if (!user && (!error || error.name === 'AuthSessionMissingError' || error.status === 401 || error.status === 403)) {
     go(signIn);
@@ -2486,7 +2486,7 @@ try {
     const authFeedback = status || document.querySelector('#app-status');
     if (authFeedback) authFeedback.textContent = 'We couldn’t verify your session. Refresh to try again.';
   } else {
-    if (page === 'home' || page === 'why' || page === 'faq') {
+    if (page === 'home' || page === 'why' || page === 'faq' || page === 'refund-policy') {
       const card = document.getElementById('home-auth-card');
       const signedIn = document.getElementById('home-signedin-card');
       if (card) card.hidden = true;
