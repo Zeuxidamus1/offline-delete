@@ -31,6 +31,10 @@ export async function prepareApprovedFields(page, spec={}, values={}, approvals=
   ].every(field=>approvals[field]===true))return blocked('approval_incomplete');
 
   const {hostname,formUrl,labels}=spec;
+  if(typeof hostname!=='string' ||
+     !/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/i.test(hostname) ||
+     !hostname.includes('.'))
+    return blocked('approved_hostname_missing_or_invalid');
   const allowed=validatedHttpsUrl(formUrl,hostname);
   if(!allowed)return blocked('unapproved_form_url');
   let current;
