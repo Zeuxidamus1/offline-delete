@@ -13,8 +13,9 @@ Deno.serve(async request=>{
  if(!["GET","POST"].includes(request.method))return reply({error:"Method not allowed"},405);
  const secret=Deno.env.get("STRIPE_SECRET_KEY");
  const webhook=Deno.env.get("STRIPE_WEBHOOK_SECRET");
- const activated=Deno.env.get("STRIPE_CHECKOUT_ENABLED")==="true";
- if(request.method==="GET")return reply({ready:Boolean(secret&&webhook&&activated),mode:"one_time",amount_cents:2500,currency:"usd"});
+ const activated=Deno.env.get("STRIPE_CHECKOUT_ENABLED")==="true" &&
+   Deno.env.get("BASIC10_FULFILLMENT_APPROVED")==="true";
+ if(request.method==="GET")return reply({ready:Boolean(secret&&webhook&&activated),mode:"one_time",amount_cents:2499,currency:"usd",plan_code:"basic_10"});
  if(!secret||!webhook||!activated)return reply({error:"Checkout is not configured"},503);
  const token=request.headers.get("authorization")?.replace(/^Bearer\s+/i,"");
  if(!token)return reply({error:"Sign in required"},401);
@@ -28,11 +29,12 @@ Deno.serve(async request=>{
  if(!uuid.test(input.case_id||""))return reply({error:"Invalid case"},400);
  const db=createClient(url,service,{auth:{persistSession:false}});
  const {data:caseRow,error:caseError}=await db.from("removal_cases")
-   .select("id,user_id,authorization_id,status,payment_status,payment_provider_id,price_cents,currency")
+   .select("id,user_id,authorization_id,status,payment_status,payment_provider_id,service_type,price_cents,currency")
    .eq("id",input.case_id).eq("user_id",user.id).maybeSingle();
  if(caseError||!caseRow)return reply({error:"Case not found"},404);
  if(caseRow.payment_status==="paid")return reply({error:"This case has already been paid"},409);
- if(!["draft","awaiting_payment"].includes(caseRow.status)||caseRow.price_cents!==2500||caseRow.currency!=="usd")
+ if(!["draft","awaiting_payment"].includes(caseRow.status)||caseRow.service_type!=="basic_10"||
+    caseRow.price_cents!==2499||caseRow.currency!=="usd")
    return reply({error:"This case is not eligible for checkout"},409);
  const {data:signature}=await db.from("customer_authorizations").select("revoked_at").eq("id",caseRow.authorization_id)
    .eq("user_id",user.id).maybeSingle();
@@ -62,13 +64,14 @@ Deno.serve(async request=>{
  const body=new URLSearchParams({
   mode:"payment",
   "line_items[0][price_data][currency]":"usd",
-  "line_items[0][price_data][unit_amount]":"2500",
-  "line_items[0][price_data][product_data][name]":"PrivacyDucks Managed Removal Service",
-  "line_items[0][price_data][product_data][description]":"One-time managed privacy requests for 22 people-search sources",
+  "line_items[0][price_data][unit_amount]":"2499",
+  "line_items[0][price_data][product_data][name]":"Privacyducks Basic Cleanup",
+  "line_items[0][price_data][product_data][description]":"One-time managed campaign for 10 designated people-search websites",
   "line_items[0][quantity]":"1",
   "client_reference_id":caseRow.id,
   "metadata[case_id]":caseRow.id,
   "metadata[user_id]":user.id,
+  "metadata[plan_code]":"basic_10",
   "success_url":base+"managed.html?checkout=success&session_id={CHECKOUT_SESSION_ID}",
   "cancel_url":base+"managed.html?checkout=cancelled"
  });
