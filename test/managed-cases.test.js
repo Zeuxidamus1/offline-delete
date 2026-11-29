@@ -215,3 +215,22 @@ test('provider research catalog is admin only, and does not silently enable unsu
  assert.ok(client.includes('loadProviderResearch'));
  assert.ok(client.includes('Not added to scans.'));
 });
+
+test('277 people-search research sources are prioritized before the remaining broker backlog',()=>{
+ const page=read('build-pages.mjs');
+ const js=read('pages/auth.js');
+ const admin=read('supabase/functions/case-admin/index.ts');
+ assert.ok(page.includes('People Search Research Queue'));
+ assert.ok(page.includes('provider-wave-1'));
+ assert.ok(page.includes('provider-wave-2'));
+ assert.ok(page.includes('provider-wave-3'));
+ assert.ok(page.includes('provider-wave-9'));
+ assert.ok(page.includes('<option value="People Search Site" selected>People Search Site</option>'));
+ assert.ok(page.includes('id="provider-wave"'));
+ assert.ok(js.includes("source_category==='People Search Site'"));
+ assert.ok(js.includes("new Set(people.map(x=>x.canonical_hostname))"));
+ assert.ok(js.includes("duplicate_of_source_row"));
+ assert.ok(js.includes("item.priority_wave"));
+ assert.ok(admin.includes("order(\"priority_wave\",{ascending:true})"));
+ assert.ok(admin.includes("duplicate_of_source_row"));
+});
