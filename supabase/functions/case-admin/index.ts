@@ -231,6 +231,21 @@ Deno.serve(async req=>{
       .select("id,delivery_status").eq("task_id",task.id).maybeSingle();
    if(!letter)return response({error:"Prepare the case first"},409);
    if(letter.delivery_status==="submitted")return response({error:"Already submitted. Do not duplicate the request."},409);
+   // A receipt is only valid after delivery through a researched provider-specific channel.
+   // The admin UI alone must not be the source of truth for this security and accuracy gate.
+   const {data:channel,error:channelError}=await db.from("removal_channel_registry")
+     .select("accepted_channel,submission_url,reviewed_at")
+     .eq("site_slug",task.site_slug).maybeSingle();
+   const accepted=channel?.accepted_channel;
+   const formUrl=String(channel?.submission_url||"");
+   let secureForm=false;
+   try{
+     const parsed=new URL(formUrl);
+     secureForm=parsed.protocol==="https:"&&!parsed.username&&!parsed.password;
+   }catch{}
+   if(channelError||!channel?.reviewed_at||!["form","email","api"].includes(accepted)||
+      (accepted==="form"&&!secureForm))
+     return response({error:"The provider submission channel is unverified. Document an accepted route before recording a receipt."},409);
    const now=new Date().toISOString();
    const {data:changed,error:updateError}=await db.from("case_removal_correspondence")
       .update({delivery_status:"submitted",delivery_reference:receipt,submitted_at:now,verified_by:user.id,updated_at:now})
