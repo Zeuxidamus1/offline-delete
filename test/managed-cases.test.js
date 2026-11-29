@@ -16,7 +16,7 @@ test('managed service pages exist and do not advertise working checkout',()=>{
  }
  assert.ok(!pages.managed.includes('22 Covered Websites'));
  assert.ok(!pages.managed.includes('managed-covered-sites'));
- assert.ok(pages.managed.includes('Checkout is not open for new orders.'));
+ assert.ok(pages.managed.includes('id="managed-select-basic"'));
  assert.ok(src.includes("'managed.html': page('managed'"));
  assert.ok(src.includes("'admin.html': page('admin'"));
 });
@@ -27,7 +27,7 @@ test('managed case creation requires signed authorization and creates no fake pa
  assert.ok(js.includes(".from('removal_cases')"));
  assert.ok(js.includes("payment_status==='paid'"));
  assert.ok(js.includes("Revoke authorization"));
- assert.ok(js.includes("No charge or requests have been sent."));
+ assert.ok(js.includes("No case number is issued until payment is confirmed."));
 });
 test('admin task updates require server-verified admin role',()=>{
  const api=read('supabase/functions/case-admin/index.ts');
@@ -50,7 +50,8 @@ test('checkout stays disabled until signed webhook and explicit activation',()=>
  assert.ok(api.includes('STRIPE_WEBHOOK_SECRET'));
  assert.ok(api.includes('STRIPE_CHECKOUT_ENABLED'));
  assert.ok(api.includes('auth.getUser(token)'));
- assert.ok(api.includes('caseRow.price_cents!==2500'));
+ assert.ok(api.includes('caseRow.price_cents!==2499'));
+ assert.ok(api.includes('BASIC10_FULFILLMENT_APPROVED'));
  assert.ok(api.includes('caseRow.payment_status==="paid"'));
 });
 test('payment confirmation validates Stripe signature and checkout amount',()=>{
@@ -58,7 +59,8 @@ test('payment confirmation validates Stripe signature and checkout amount',()=>{
  assert.ok(webhook.includes('crypto.subtle.sign("HMAC"'));
  assert.ok(webhook.includes('stripe-signature'));
  assert.ok(webhook.includes('session.payment_status!=="paid"'));
- assert.ok(webhook.includes('session.amount_total!==2500'));
+ assert.ok(webhook.includes('session.amount_total!==caseRow.price_cents'));
+ assert.ok(webhook.includes('session.metadata?.plan_code==="basic_10"'));
  assert.ok(webhook.includes('caseRow.payment_provider_id!==session.id'));
  assert.ok(webhook.includes('case_payment_events'));
 });
