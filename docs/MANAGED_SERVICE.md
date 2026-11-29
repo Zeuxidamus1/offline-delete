@@ -84,3 +84,20 @@ Only a verified accepted privacy request channel may be approved in the registry
 **QA performed:** verified 22 correspondence rows generated from the existing paid case, thirteen documented form tasks, nine held for research, and owner-versus-other-user RLS (22 vs 0 rows). The outbound worker returned HTTP 200 with `enabled:false`, `attempted:0`, `sent:0` when invoked with its private server token. Checked the claim RPC with no approved email destinations; it returned zero eligible messages. Live browser end-to-end and Resend deliverability remain untested.
 
 **Provider form research update:** Additional documented forms include USPhoneBook, SearchPeopleFree, AdvancedBackgroundChecks, CyberBackgroundChecks, That's Them, FastBackgroundCheck, PeopleSearchNow, SmartBackgroundChecks, Nuwber and Whitepages. These are manually operated; no CAPTCHA or email verification is automated. Published guides were cross-checked against provider materials where accessible; live site automation was blocked on several sources, so links require hands-on validation before a customer claims submission.
+
+## People-search feature expansion (Incogni feature comparison, November 2026)
+
+Implemented:
+- **Custom removals:** A paid, authorized customer may add up to **10 additional HTTPS listing URLs per case**, including websites outside the registered provider list. Inputs are validated server-side and accepted via a security-definer RPC with explicit account ownership, payment, and signed-authorization checks. URLs are not automatically fetched or submitted.
+- **Administrator review queue:** Each custom link has an independent state: review needed, under review, customer verification needed, submission recorded, not found, unable to process, or verified removed. Submitted status requires an actual submission reference. Verified removal requires prior submission and explicit verification evidence.
+- **Customer progress:** Owners can see their own custom links and statuses, and combined paid case totals include standard and custom requests. Other customers cannot modify or read another user's cases. Customer-facing records omit private administrative notes.
+- **Follow-up review:** A custom link marked submitted automatically schedules a review after 14 days. Only a paid, authorized campaign can have the due review marked checked by an admin. The system does not claim the follow-up was emailed.
+- **Custom domain service:** The browser-facing Edge Functions were changed to allow the production origin `https://privacyducks.com` and the Stripe Checkout success/cancel destinations now return to the PrivacyDucks domain.
+
+Not yet implemented or offered:
+- Automated delivery to websites that require manual opt-out forms, CAPTCHA or first-party email confirmation.
+- Unlimited custom removals (the current cap is 10 per paid case).
+- Guaranteed removal or real-time source-specific verification of every listing.
+- Automatic recurring scans/removals after one-time payment. Existing monthly-monitoring infrastructure remains conditional on an active subscription entitlement and is not a feature of the $25 one-time offer.
+
+QA: verified a transaction-rolled-back authorized RPC insert succeeded, with no persisted test records; the registered customer currently has zero custom links. Static and GitHub Pages build checks are running on the updated frontend.
