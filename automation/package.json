@@ -1,0 +1,11 @@
+{
+  "name": "privacyducks-supervised-browser",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node supervised-browser.mjs"
+  },
+  "dependencies": {
+    "playwright": "1.57.0"
+  }
+}
