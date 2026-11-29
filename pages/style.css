@@ -873,3 +873,13 @@ body[data-page="scan-results"] .manual-listing-form button:hover:not(:disabled),
 .site-legal-footer nav{display:flex;flex-wrap:wrap;gap:.8rem 1.4rem}
 .site-legal-footer a{font-size:.82rem;font-weight:650}
 .plan-legal-link{font-size:.84rem;margin:1rem 0}
+
+
+.subscription-billing-actions{display:flex;flex-wrap:wrap;gap:.7rem;align-items:center;margin:.8rem 0}
+.subscription-cancel-button{border:1px solid #b8c8bc;border-radius:.55rem;color:#304c3b;background:#fff;font-weight:700;padding:.75rem 1rem;cursor:pointer}
+.subscription-cancel-button:hover:not(:disabled){background:#f1f5f2}
+.subscription-cancel-button:disabled{opacity:.7;cursor:wait}
+.subscription-cancel-button[hidden]{display:none!important}
+.subscription-refund-terms{font-size:.82rem;color:#496754;margin:.65rem 0}
+#subscription-cancel-result{font-size:.85rem;font-weight:650;color:#244c32}
+#subscription-cancel-result[hidden]{display:none!important}
