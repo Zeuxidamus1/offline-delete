@@ -1331,7 +1331,90 @@ async function initializeAdminOperations(user) {
     }
     if(!tasks.length)container.textContent='No tasks in queue.';
   };
-  await load();
+  const loadProviderResearch=async()=>{
+    const root=document.getElementById('admin-provider-results');
+    const feedback=document.getElementById('admin-provider-feedback');
+    const search=document.getElementById('provider-search');
+    const category=document.getElementById('provider-category');
+    const filterStatus=document.getElementById('provider-status');
+    const more=document.getElementById('admin-provider-more');
+    if(!root||!feedback||!search||!category||!filterStatus||!more)return;
+    const {data,error}=await withTimeout(supabase.functions.invoke('case-admin',{
+      method:'POST',body:{action:'list_provider_research'}
+    }),20000).catch(()=>({data:null,error:true}));
+    if(error||!Array.isArray(data?.items)){
+      feedback.textContent='Research catalog could not be loaded.';return;
+    }
+    const items=data.items;
+    appText('admin-provider-total',String(items.length));
+    let pageSize=30;
+    const statuses=['pending_review','website_verified','removal_channel_verified','inaccessible','not_applicable'];
+    const renderRows=()=>{
+      const term=search.value.trim().toLowerCase();
+      const matches=items.filter(item=>
+        (!term||(item.provider_name+' '+item.canonical_hostname).toLowerCase().includes(term))&&
+        (!category.value||item.source_category===category.value)&&
+        (!filterStatus.value||item.review_status===filterStatus.value)
+      );
+      feedback.textContent=matches.length+' matching candidates · '+items.filter(x=>x.review_status!=='pending_review').length+' reviewed of '+items.length+'. Not added to scans.';
+      root.replaceChildren();
+      for(const item of matches.slice(0,pageSize)){
+        const card=document.createElement('div');card.className='provider-research-entry';
+        const top=document.createElement('div');top.className='provider-research-title';
+        const title=document.createElement('strong');title.textContent=item.provider_name;
+        const categoryTag=document.createElement('span');categoryTag.className='app-pill';categoryTag.textContent=item.source_category;
+        top.append(title,categoryTag);
+        const link=document.createElement('a');
+        link.textContent=item.canonical_hostname;
+        link.rel='noopener noreferrer';link.target='_blank';
+        try{
+          const u=new URL(item.website_url);
+          if(['http:','https:'].includes(u.protocol))link.href=u.href;
+        }catch{}
+        const selector=document.createElement('select');selector.setAttribute('aria-label','Review status for '+item.provider_name);
+        for(const v of statuses){
+          const option=document.createElement('option');
+          option.value=v;option.textContent=v.replaceAll('_',' ');
+          if(item.review_status===v)option.selected=true;
+          selector.append(option);
+        }
+        const note=document.createElement('textarea');
+        note.rows=2;note.maxLength=1200;note.placeholder='Verification evidence or research notes';
+        note.value=item.review_notes||'';
+        note.setAttribute('aria-label','Review notes for '+item.provider_name);
+        const message=document.createElement('small');message.setAttribute('role','status');
+        const button=document.createElement('button');button.type='button';
+        button.className='listing-secondary';button.textContent='Save review';
+        button.addEventListener('click',async()=>{
+          const content=note.value.trim();
+          if(selector.value!=='pending_review'&&content.length<12){
+            message.textContent='Enter at least 12 characters of actual evidence or reasoning.';return;
+          }
+          button.disabled=true;message.textContent='Saving…';
+          const {data:out,error:saveError}=await supabase.functions.invoke('case-admin',{
+            method:'POST',body:{action:'review_provider_research',
+              provider_row:item.source_row,provider_review_status:selector.value,note:content}
+          });
+          if(saveError||!out?.item){button.disabled=false;message.textContent='Review could not be saved.';return;}
+          item.review_status=out.item.review_status;
+          item.review_notes=out.item.review_notes;
+          button.disabled=false;message.textContent='Review saved.';
+          feedback.textContent=items.filter(x=>x.review_status!=='pending_review').length+' of '+items.length+' reviewed.';
+        });
+        card.append(top,link,selector,note,button,message);
+        root.append(card);
+      }
+      more.hidden=matches.length<=pageSize;
+    };
+    for(const control of [search,category,filterStatus]){
+      control.addEventListener(control===search?'input':'change',()=>{
+        pageSize=30;renderRows();
+      });
+    }
+    more.addEventListener('click',()=>{pageSize+=30;renderRows();});
+    renderRows();
+  };
+  await Promise.all([load(),loadProviderResearch()]);
 }
 
 try {
