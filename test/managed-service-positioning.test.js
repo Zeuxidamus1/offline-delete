@@ -58,7 +58,7 @@ test('new orders stay closed while existing paid customers retain case tools',()
   const {pages}=extractBuild();
   assert.ok(pages.managed.includes('id="managed-service-intro"'));
   assert.ok(pages.managed.includes('id="managed-intake" hidden'));
-  assert.ok(pages.managed.includes('id="managed-select-basic"'));
+  assert.ok(pages.managed.includes('class="plan-compare-grid"'));
   assert.ok(pages.managed.includes('id="managed-case-form"'));
   assert.ok(pages.managed.includes('id="managed-custom-removals" hidden'));
   const client=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
@@ -72,47 +72,43 @@ test('FAQ differentiates planned coverage and recurring services from active pla
   assert.ok(src.includes('Sites under research are not yet supported removal sites'));
 });
 
-test('proposed monthly plans cannot accidentally start the old one-time checkout',()=>{
+test('side-by-side Basic and Plus comparison displays all inclusions and exclusions without checkout',()=>{
  const {pages}=extractBuild();
  const managed=pages.managed;
- assert.match(managed,/\$12\.99/);
- assert.match(managed,/\$19\.99/);
- assert.ok(managed.includes('id="managed-select-basic"'));
- assert.ok(managed.includes('id="managed-select-plus"'));
- assert.ok(!managed.includes('id="managed-plan-preview"'));
- assert.ok(!managed.includes('id="managed-onboarding"'));
- const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
- assert.ok(js.includes("plusButton?.addEventListener('click',()=>showPlanDetails('plus'))"));
- assert.ok(js.includes("planButton?.addEventListener('click',()=>showPlanDetails('basic'))"));
- assert.ok(js.includes("detailBenefits.replaceChildren()"));
- assert.ok(managed.includes('id="managed-plan-details"'));
- assert.ok(managed.includes('id="managed-plan-detail-title"'));
- assert.ok(managed.includes('id="managed-plan-benefits"'));
- assert.ok(managed.includes('id="managed-plan-benefits-heading"'));
- assert.ok(js.includes("Stay off public information sites, hassle-free"));
- assert.ok(js.includes("50+ public information sites targeted for coverage"));
- assert.ok(js.includes("Removal of multiple emails, addresses and phone numbers"));
- assert.ok(js.includes("Recurring removals"));
- assert.ok(js.includes("Automated data removal"));
- assert.ok(!managed.includes('up to 5 custom website URL reviews each month'));
- assert.ok(!managed.includes('Standard supported removal sites, monitoring, and case tracking.'));
- assert.ok(!managed.includes('PLAN DETAILS'));
+ assert.ok(managed.includes('class="plan-compare-grid"'));
+ assert.ok(managed.includes('aria-label="Basic plan"'));
+ assert.ok(managed.includes('aria-label="Plus plan"'));
+ assert.ok(managed.includes('$12.99'));
+ assert.ok(managed.includes('$19.99'));
+ assert.ok(!managed.includes('managed-select-basic'));
+ assert.ok(!managed.includes('managed-select-plus'));
+ assert.ok(!managed.includes('managed-plan-details'));
+ assert.ok(!managed.includes('View Basic'));
+ assert.ok(!managed.includes('View Plus'));
+ assert.equal((managed.match(/class="plan-feature plan-feature-included"/g)||[]).length,11);
+ assert.equal((managed.match(/class="plan-feature plan-feature-excluded"/g)||[]).length,5);
+ assert.ok(managed.includes('aria-label="Included">✓'));
+ assert.ok(managed.includes('aria-label="Not included">✕'));
  for(const feature of [
-   'Up to 5 custom website URL requests per month for review and eligible removal',
-   'Priority review of removal requests',
-   'Google and Bing search results',
-   'Detailed monthly reports',
-   'Priority customer support',
-   'Planned features. Custom URLs require review.'
- ]) assert.ok(js.includes(feature),feature);
- assert.ok(!managed.includes('id="managed-checkout-plus"'));
- assert.ok(managed.includes('id="managed-plan-close"'));
- assert.ok(!managed.includes('Choose the plan that fits your needs.'));
+  '50+ public information sites (planned)',
+  'Multiple emails, addresses & phone numbers',
+  'Recurring removals',
+  '5 custom website URL reviews / month',
+  'Priority request processing',
+  'Search engine cleanup assistance',
+  'Detailed monthly reports',
+  'Priority customer support'
+ ]) assert.ok(managed.includes(feature),feature);
+ assert.ok(managed.includes('Enrollment not open yet'));
+ assert.ok(managed.includes('Coverage and premium features are planned.'));
+ assert.ok(!managed.includes('checkout.stripe.com'));
+ assert.ok(managed.includes('id="managed-customer-number"'));
+ const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
+ assert.ok(!js.includes("showPlanDetails('basic')"));
  assert.ok(js.includes("if(intake)intake.hidden=true;"));
  assert.ok(js.includes("function formatCustomerNumber(value)"));
  assert.ok(js.includes("'PD-C-'+digits"));
  assert.ok(js.includes("formatCustomerNumber(profile?.customer_number)"));
- assert.ok(managed.includes('id="managed-customer-number"'));
 });
 
 test('dashboard renders verified progress, account summary, and real cases only',()=>{
