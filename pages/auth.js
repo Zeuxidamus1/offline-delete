@@ -1068,6 +1068,89 @@ async function initializeCustomerApp(user) {
 
 const managedConsentStatement = 'I authorize Privacyducks to locate records and submit opt-out requests on my behalf to the providers included in my selected package. I understand that some providers require my personal verification, that removal is not guaranteed, and that I may revoke future authorization.';
 
+
+function billingRow(root,title,detail,status='') {
+  const item=document.createElement('div');item.className='billing-record';
+  const top=document.createElement('div');top.className='billing-record-title';
+  const head=document.createElement('strong');head.textContent=title;
+  top.append(head);
+  if(status){
+    const pill=document.createElement('span');pill.className='billing-status';
+    pill.textContent=status.replaceAll('_',' ');top.append(pill);
+  }
+  const desc=document.createElement('p');desc.textContent=detail;
+  item.append(top,desc);root.append(item);
+}
+const billingDate=value=>{
+  if(!value)return 'Date unavailable';
+  const date=new Date(value);
+  return Number.isNaN(date.getTime())?'Date unavailable':date.toLocaleDateString(undefined,
+    {year:'numeric',month:'short',day:'numeric'});
+};
+async function initializeSubscriptionBillingDetails(){
+ const section=document.getElementById('subscription-account-details');
+ if(!section)return;
+ const renewal=document.getElementById('subscription-renewal-summary');
+ const invoices=document.getElementById('subscription-invoices');
+ const refunds=document.getElementById('subscription-refunds');
+ const notices=document.getElementById('subscription-notices');
+ try{
+  const {data,error}=await withTimeout(supabase.functions.invoke('subscription-billing-account',{method:'GET'}));
+  if(error||!data)throw new Error('Billing history unavailable');
+  const sub=data.subscription;
+  if(!sub)renewal.textContent='No paid monthly subscription is currently recorded.';
+  else if(sub.status==='canceled')renewal.textContent='Subscription canceled'+
+     (sub.canceled_at?' on '+billingDate(sub.canceled_at):'')+'.';
+  else if(sub.cancel_at_period_end)renewal.textContent=
+     'Future renewals are stopped. Current period ends '+billingDate(sub.current_period_end)+'.';
+  else if(sub.status==='active')renewal.textContent=
+     'Current plan: '+(sub.plan_code==='plus_monthly'?'Plus':'Basic')+
+     '. Next expected renewal: '+billingDate(sub.current_period_end)+
+     '. The date may change if Stripe updates your billing schedule.';
+  else renewal.textContent='Subscription status: '+String(sub.status||'unavailable').replaceAll('_',' ')+'.';
+  invoices.replaceChildren();
+  if(data.invoices?.length){
+   for(const inv of data.invoices){
+    let amount='Amount unavailable';
+    if(typeof inv.amount_paid==='number'&&/^[a-z]{3}$/i.test(inv.currency||'')){
+     try{amount=new Intl.NumberFormat(undefined,{style:'currency',currency:inv.currency.toUpperCase()})
+       .format(inv.amount_paid/100);}catch{}
+    }
+    billingRow(invoices,amount+' · '+String(inv.status||'unknown'),
+      (inv.paid_at?'Paid '+billingDate(inv.paid_at):'Invoice dated '+billingDate(inv.created_at)),
+      String(inv.status||'unknown'));
+   }
+  }else billingRow(invoices,'No verified invoices',
+    data.stripe_history_available?'No subscription invoices have been recorded.':
+      'Stripe invoice history is not available yet. No charges are being estimated.');
+  refunds.replaceChildren();
+  if(data.refunds?.length){
+   for(const r of data.refunds){
+    const label=r.status==='succeeded'?'Confirmed by processor':
+      r.status==='submitted'?'Processing':r.status==='review_required'?'Support review required':
+      r.status==='pending'?'Request recorded':String(r.status).replaceAll('_',' ');
+    billingRow(refunds,label,'Requested '+billingDate(r.requested_at)+
+      ' · '+String(r.eligibility||'eligibility under review').replaceAll('_',' '),r.status);
+   }
+  }else billingRow(refunds,'No refund requests','No verified refund requests are recorded for your account.');
+  notices.replaceChildren();
+  if(data.notifications?.length){
+   const labels={subscription_active:'Subscription activated',
+     subscription_cancel_scheduled:'Cancellation scheduled',
+     subscription_canceled:'Subscription canceled',
+     payment_failed:'Payment requires attention',
+     refund_processing:'Refund processing',refund_succeeded:'Refund confirmed',
+     refund_review_required:'Refund needs support review'};
+   for(const n of data.notifications)
+    billingRow(notices,labels[n.event_type]||'Billing update',
+      billingDate(n.created_at)+' · '+(n.sent_at?'Email sent':'Recorded in account'));
+  }else billingRow(notices,'No billing notifications','No real subscription billing events have been recorded.');
+ }catch{
+  renewal.textContent='Billing details are temporarily unavailable.';
+  for(const root of [invoices,refunds,notices])root.textContent='Could not verify billing records. Refresh or contact support.';
+ }
+}
+
 async function initializeManagedCases(user) {
   const [profiles,casesResponse,authorizationsResponse,sitesResponse]=await Promise.all([
     withTimeout(supabase.from('customer_profiles').select('first_name,last_name,consent_to_search,customer_number').eq('user_id',user.id).maybeSingle()),
@@ -1117,6 +1200,7 @@ async function initializeManagedCases(user) {
   if(subscriptionCasePanel)subscriptionCasePanel.hidden=!realSubscriptionCase;
   if(realSubscriptionCase)appText('subscription-case-status',
     'Case '+realSubscriptionCase.case_number+' · '+realSubscriptionCase.status.replaceAll('_',' '));
+  initializeSubscriptionBillingDetails();
   const billingPanel=document.getElementById('subscription-billing');
   const manageButton=document.getElementById('subscription-manage');
   const cancelButton=document.getElementById('subscription-cancel');
@@ -2471,7 +2555,7 @@ async function initializeAdminOperations(user) {
 
 try {
   const { data: { user }, error } = await withTimeout(auth.getUser());
-  if (page !== 'home' && page !== 'why' && page !== 'faq' && page !== 'refund-policy' && page !== 'profile' && !appPageNames.has(page)) {
+  if (page !== 'home' && page !== 'why' && page !== 'faq' && page !== 'refund-policy' && !['privacy-policy','terms-of-service','removal-authorization'].includes(page) && page !== 'profile' && !appPageNames.has(page)) {
     // Supabase dispatches callback auth events on the next task.
     if (page === 'signin' && callback.searchParams.has('code')) {
       await new Promise(resolve => setTimeout(resolve, 0));
@@ -2482,7 +2566,7 @@ try {
     } else if (user && !recoveryUserId) {
       go(home);
     }
-  } else if ((page === 'home' || page === 'why' || page === 'faq' || page === 'refund-policy') && !user) {
+  } else if ((page === 'home' || page === 'why' || page === 'faq' || page === 'refund-policy' || ['privacy-policy','terms-of-service','removal-authorization'].includes(page)) && !user) {
     // The homepage is public. Visitors may browse and use the account card without a session.
   } else if (!user && (!error || error.name === 'AuthSessionMissingError' || error.status === 401 || error.status === 403)) {
     go(signIn);
@@ -2490,7 +2574,7 @@ try {
     const authFeedback = status || document.querySelector('#app-status');
     if (authFeedback) authFeedback.textContent = 'We couldn’t verify your session. Refresh to try again.';
   } else {
-    if (page === 'home' || page === 'why' || page === 'faq' || page === 'refund-policy') {
+    if (page === 'home' || page === 'why' || page === 'faq' || page === 'refund-policy' || ['privacy-policy','terms-of-service','removal-authorization'].includes(page)) {
       const card = document.getElementById('home-auth-card');
       const signedIn = document.getElementById('home-signedin-card');
       if (card) card.hidden = true;
