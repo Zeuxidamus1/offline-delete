@@ -935,7 +935,7 @@ async function initializeCustomerApp(user) {
 
 }
 
-const managedConsentStatement = 'I authorize Offline Delete to act as my agent for the purpose of locating records about me and preparing and submitting privacy or opt-out requests to supported data brokers. I understand that some sites require my own verification and that removal is not guaranteed. I can request revocation of this authorization.';
+const managedConsentStatement = 'I authorize Privacyducks to act as my agent for the purpose of locating records about me and preparing and submitting privacy or opt-out requests to supported data brokers. I understand that some sites require my own verification and that removal is not guaranteed. I can request revocation of this authorization.';
 
 async function initializeManagedCases(user) {
   const [profiles,casesResponse,authorizationsResponse,sitesResponse]=await Promise.all([
@@ -1088,6 +1088,10 @@ async function initializeManagedCases(user) {
   if(customForm&&customCase){
     const eligibleCases=cases.filter(c=>c.payment_status==='paid'&&['paid','active'].includes(c.status)
       &&!authorizations.find(a=>a.id===c.authorization_id)?.revoked_at);
+    // Do not show custom removal submission to new visitors with no paid case.
+    // Existing customers retain visibility of their previously submitted links.
+    const customPanel=document.getElementById('managed-custom-removals');
+    if(customPanel)customPanel.hidden=!eligibleCases.length&&!customRequests.length;
     customCase.replaceChildren();
     for(const c of eligibleCases){
       const opt=document.createElement('option');opt.value=c.id;
