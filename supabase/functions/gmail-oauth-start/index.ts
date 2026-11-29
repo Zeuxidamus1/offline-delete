@@ -23,11 +23,25 @@ Deno.serve(async(request:Request)=>{
  let body:{action?:string};
  try{body=await request.json()}catch{return respond({error:"Invalid request"},400);}
  if(body.action==="status"){
-   const {data:connection,error:readErr}=await db.from("gmail_connections")
-    .select("account_email,connected_at,watch_expires_at").eq("account_email",EXPECTED_MAILBOX).maybeSingle();
-   if(readErr)return respond({error:"Connection status unavailable"},500);
+   const [connectionResult,pendingResult,linkedResult]=await Promise.all([
+     db.from("gmail_connections")
+      .select("account_email,connected_at,watch_expires_at,watch_renewed_at,last_sync_at,last_error_code")
+      .eq("account_email",EXPECTED_MAILBOX).maybeSingle(),
+     db.from("gmail_push_events").select("id",{head:true,count:"exact"}).is("processed_at",null),
+     db.from("gmail_message_ingest").select("gmail_message_id",{head:true,count:"exact"})
+       .eq("disposition","linked_for_review")
+   ]);
+   if(connectionResult.error||pendingResult.error||linkedResult.error)
+     return respond({error:"Connection status unavailable"},500);
+   const connection=connectionResult.data;
    return respond({connected:!!connection,email:connection?.account_email||null,
-     connected_at:connection?.connected_at||null,watch_expires_at:connection?.watch_expires_at||null});
+     connected_at:connection?.connected_at||null,
+     watch_expires_at:connection?.watch_expires_at||null,
+     watch_renewed_at:connection?.watch_renewed_at||null,
+     last_sync_at:connection?.last_sync_at||null,
+     last_error_code:connection?.last_error_code||null,
+     pending_notifications:pendingResult.count??0,
+     case_replies_linked:linkedResult.count??0});
  }
  if(body.action==="activate_watch"){
    if(!clientId.endsWith(".apps.googleusercontent.com")||clientSecret.length<16)
