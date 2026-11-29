@@ -11,7 +11,7 @@ Deno.serve(async(request:Request)=>{
        service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
  const clientId=Deno.env.get("GOOGLE_GMAIL_CLIENT_ID")||"";
  const clientSecret=Deno.env.get("GOOGLE_GMAIL_CLIENT_SECRET")||"";
- const token=request.headers.get("authorization")?.replace(/^Bearer\\s+/i,"")||"";
+ const token=request.headers.get("authorization")?.replace(/^Bearer\s+/i,"")||"";
  if(!url||!anon||!service||!token)return respond({error:"Sign in required"},401);
  const auth=createClient(url,anon,{auth:{persistSession:false}});
  const {data:{user},error}=await auth.auth.getUser(token);
