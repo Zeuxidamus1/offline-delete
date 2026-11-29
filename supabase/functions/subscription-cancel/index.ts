@@ -1,5 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2.119.2";
-const cors={"Access-Control-Allow-Origin":"https://privacyducks.com","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS"};
+const cors={"Access-Control-Allow-Origin":"https://privacyducks.com","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"GET,POST,OPTIONS"};
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json","Cache-Control":"no-store"}});
 const DAY=86400;
 const stamp=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>0?v:null;
@@ -12,8 +12,11 @@ async function stripe(path:string,key:string,method:"GET"|"POST"|"DELETE"="GET",
 }
 Deno.serve(async request=>{
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
- if(request.method!=="POST")return reply({error:"Method not allowed"},405);
- if(Deno.env.get("SUBSCRIPTION_CANCELLATION_ENABLED")!=="true")
+ if(!["GET","POST"].includes(request.method))return reply({error:"Method not allowed"},405);
+ const ready=Deno.env.get("SUBSCRIPTION_CANCELLATION_ENABLED")==="true"&&
+  Boolean(Deno.env.get("STRIPE_SECRET_KEY"));
+ if(request.method==="GET")return reply({ready});
+ if(!ready)
   return reply({error:"Subscription cancellations are not available online yet. Contact support@privacyducks.com."},503);
  const key=Deno.env.get("STRIPE_SECRET_KEY")||"";
  const url=Deno.env.get("SUPABASE_URL"),anon=Deno.env.get("SUPABASE_ANON_KEY"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
