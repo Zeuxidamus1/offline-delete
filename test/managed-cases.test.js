@@ -131,7 +131,7 @@ test('public domain root displays homepage and an in-page sign in and signup car
  assert.ok(build.includes('home-signup-tab'));
  assert.ok(build.includes('home-auth-submit'));
  assert.ok(build.includes('privacy-process-list'));
- assert.ok(client.includes("(page === 'home' || page === 'why') && !user"));
+ assert.ok(client.includes("(page === 'home' || page === 'why' || page === 'faq') && !user"));
  assert.ok(client.includes("page === 'home' && homeAuthMode === 'signup'"));
  assert.ok(client.includes("auth.signInWithPassword(credentials)"));
  assert.ok(client.includes("auth.signUp({ ...credentials"));
@@ -184,7 +184,7 @@ test('public privacy menu links to a two-column card and grounded benefit/featur
  assert.ok(!build.includes("id:'identity-protection',name:'Identity theft protection',status:'Not included'"));
  assert.ok(!build.includes("id:'automated-removal',name:'Automated data removal',status:'Partial'"));
  assert.ok(auth.includes("page !== 'home' && page !== 'why'"));
- assert.ok(auth.includes("(page === 'home' || page === 'why') && !user"));
+ assert.ok(auth.includes("(page === 'home' || page === 'why' || page === 'faq') && !user"));
 });
 
 test('public FAQ has dedicated expandable question cards, founder information and truthful service terms',()=>{
