@@ -143,7 +143,7 @@ const faqItems = [
   {q:'Who owns PrivacyDucks?',a:'PrivacyDucks was founded by Jacob Russo, who brings a decade of law enforcement experience and firsthand knowledge of the risks created when personal information is exposed online. After experiencing those risks personally, Jacob created PrivacyDucks to help others reduce their online exposure and pursue the removal of personal information from people-search websites.'}
 ];
 const faqMarkup = '<main class="faq-page"><div class="faq-top"><span class="faq-eyebrow">PRIVACYDUCKS</span><h1>Frequently Asked Questions</h1></div>'+
-  '<div class="faq-list">'+faqItems.map((item,i)=>'<details class="faq-card"'+(i===0?' open':'')+'><summary>'+item.q+'<span class="faq-arrow" aria-hidden="true"></span></summary><div class="faq-answer"><p>'+item.a+'</p></div></details>').join('')+'</div></main>';
+  '<div class="faq-list">'+faqItems.map((item,i)=>'<details class="faq-card" name="privacyducks-faq"'+(i===0?' open':'')+'><summary>'+item.q+'<span class="faq-arrow" aria-hidden="true"></span></summary><div class="faq-answer"><p>'+item.a+'</p></div></details>').join('')+'</div></main>';
 
 const homeNavigation = `<nav class="landing-nav" aria-label="Main navigation">${whyNavMenu}<a href="./home.html#pricing">Pricing</a><a href="./faq.html">FAQ</a><a href="./dashboard.html" data-auth-only hidden>Dashboard</a><a href="./profile.html" data-auth-only hidden>My Profile</a><a href="./#home-auth-card" data-guest-only>Sign in / Sign up</a><button id="signout" class="nav-outline" type="button" hidden>Log Out</button></nav>`;
 
