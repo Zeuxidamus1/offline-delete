@@ -75,6 +75,7 @@ test('FAQ differentiates planned coverage and recurring services from active pla
 test('side-by-side Basic and Plus comparison displays all inclusions and exclusions without checkout',()=>{
  const {pages}=extractBuild();
  const managed=pages.managed;
+ const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
  assert.ok(managed.includes('class="plan-compare-grid"'));
  assert.ok(managed.includes('aria-label="Basic plan"'));
  assert.ok(managed.includes('aria-label="Plus plan"'));
@@ -119,7 +120,7 @@ test('side-by-side Basic and Plus comparison displays all inclusions and exclusi
  assert.ok(managed.includes('Coverage and premium features are planned.'));
  assert.ok(!managed.includes('checkout.stripe.com'));
  assert.ok(managed.includes('id="managed-customer-number"'));
- const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
+
  assert.ok(!js.includes("showPlanDetails('basic')"));
  assert.ok(js.includes("if(intake)intake.hidden=true;"));
  assert.ok(js.includes("function formatCustomerNumber(value)"));
