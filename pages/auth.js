@@ -1006,13 +1006,6 @@ async function initializeManagedCases(user) {
     if(!cases.length)list.textContent='No managed cases yet.';
   }
   appText('managed-case-count',String(cases.length));
-  const covered=document.getElementById('managed-covered-sites');
-  if(covered){
-    covered.replaceChildren();
-    for(const site of sites){
-      const span=document.createElement('span');span.textContent=site.name;covered.append(span);
-    }
-  }
   const form=document.getElementById('managed-case-form');
   if(!form || form.closest('[hidden]'))return;
   const nameField=document.getElementById('managed-signed-name');
