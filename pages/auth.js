@@ -1119,7 +1119,31 @@ async function initializeManagedCases(user) {
     'Case '+realSubscriptionCase.case_number+' · '+realSubscriptionCase.status.replaceAll('_',' '));
   const billingPanel=document.getElementById('subscription-billing');
   const manageButton=document.getElementById('subscription-manage');
+  const cancelButton=document.getElementById('subscription-cancel');
+  const cancelResult=document.getElementById('subscription-cancel-result');
   if(billingPanel)billingPanel.hidden=!membership?.stripe_subscription_id;
+  if(membership?.stripe_subscription_id&&['active','trialing','past_due','unpaid'].includes(membership.status)){
+    try{
+      const {data,error}=await withTimeout(supabase.functions.invoke('subscription-cancel',{method:'GET'}));
+      if(cancelButton)cancelButton.hidden=!!error||data?.ready!==true;
+    }catch{
+      if(cancelButton)cancelButton.hidden=true;
+    }
+    cancelButton?.addEventListener('click',async()=>{
+      if(!window.confirm('Cancel your monthly subscription? Eligible payments are refunded under the Refund Policy. If your payment is outside the refund window, service normally continues until your paid period ends.'))return;
+      cancelButton.disabled=true;
+      if(cancelResult){cancelResult.hidden=false;cancelResult.textContent='Processing cancellation…';}
+      try{
+        const {data,error}=await supabase.functions.invoke('subscription-cancel',{method:'POST',body:{}});
+        if(error||!data?.canceled)throw new Error('Cancellation unavailable');
+        if(cancelResult)cancelResult.textContent=data.message||'Cancellation submitted.';
+        cancelButton.hidden=true;
+      }catch{
+        if(cancelResult)cancelResult.textContent='Cancellation could not be confirmed. Please contact support@privacyducks.com.';
+        cancelButton.disabled=false;
+      }
+    });
+  }
   if(membership?.stripe_subscription_id){
     appText('subscription-billing-status',
       (membership.plan_code==='plus_monthly'?'Plus':'Basic')+' · '+String(membership.status).replaceAll('_',' '));
