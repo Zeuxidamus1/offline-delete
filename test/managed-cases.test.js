@@ -27,7 +27,7 @@ test('new enrollment does not create legacy cases and preserves existing paid ca
  assert.ok(js.includes(".from('removal_cases')"));
  assert.ok(js.includes("payment_status==='paid'"));
  assert.ok(js.includes("Revoke authorization"));
- assert.ok(js.includes("No removal case created yet"));
+ assert.ok(js.includes("casesPanel.hidden=cases.length===0"));
 });
 test('admin task updates require server-verified admin role',()=>{
  const api=read('supabase/functions/case-admin/index.ts');
