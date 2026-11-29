@@ -1,6 +1,6 @@
 import {createClient} from "npm:@supabase/supabase-js@2.119.2";
 const cors={
- "Access-Control-Allow-Origin":"https://zeuxidamus1.github.io",
+ "Access-Control-Allow-Origin":"https://privacyducks.com",
  "Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info",
  "Access-Control-Allow-Methods":"GET,POST,OPTIONS"
 };
@@ -58,12 +58,12 @@ Deno.serve(async request=>{
      return reply({error:"Existing checkout requires review"},409);
    attemptKey=previousId;
  }
- const base="https://zeuxidamus1.github.io/offline-delete/";
+ const base="https://privacyducks.com/";
  const body=new URLSearchParams({
   mode:"payment",
   "line_items[0][price_data][currency]":"usd",
   "line_items[0][price_data][unit_amount]":"2500",
-  "line_items[0][price_data][product_data][name]":"Offline Delete Managed Removal Campaign",
+  "line_items[0][price_data][product_data][name]":"PrivacyDucks Managed Removal Service",
   "line_items[0][price_data][product_data][description]":"One-time managed privacy requests for 22 people-search sources",
   "line_items[0][quantity]":"1",
   "client_reference_id":caseRow.id,
