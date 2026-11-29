@@ -24,12 +24,12 @@ test('browser sends successful sign-ins and confirmations to dashboard',()=>{
   assert.ok(client.includes("'customer_case_updates'"));
 });
 
-test('customer selects only the Basic plan until subscription fulfillment is implemented',()=>{
+test('new subscription checkout stays disabled while legacy paid cases remain supported',()=>{
  const client=read('pages/auth.js');
  const checkout=read('supabase/functions/case-checkout/index.ts');
  assert.ok(client.includes("service_type:'basic_10',price_cents:2499"));
  assert.ok(client.includes("No case number is issued until payment is confirmed."));
- assert.ok(client.includes('planButton.disabled=!checkoutReady'));
+ assert.ok(client.includes('planButton.disabled=true;'));
  assert.ok(client.includes("Enrollment Coming Soon"));
  assert.ok(checkout.includes('BASIC10_FULFILLMENT_APPROVED'));
  assert.ok(checkout.includes('caseRow.service_type!=="basic_10"'));
