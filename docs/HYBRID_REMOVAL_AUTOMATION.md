@@ -10,6 +10,8 @@ Date: 2026-11-29. This work is a *routing and safety foundation*, not a live opt
 - Existing \`automation/supervised-browser.mjs\` and \`automation/whitepages-adapter.mjs\` demonstrate a locally visible, stop-before-submit Playwright workflow, not production infrastructure.
 - New \`automation/hybrid-route-planner.mjs\` is **pure**: it classifies verified metadata to a candidate email queue, supervised browser preparation, operator review, or additional research. It never reads customer information or connects to any network.
 
+- New `automation/verified-form-preparer.mjs` can fill a small allowlist of ordinary fields in a **visible approved provider form** after explicit operator, customer, and agent-permission gates. It uses exact accessible labels, preflights all fields, and cannot click or submit. It rejects DOB, ID and SSN fields. Current provider-specific live selectors are not approved, so no live form is ready for use yet.
+
 ## The 49 Court Records network entries are NOT 49 general-purpose email routes
 
 Official network policy: https://courtrecords.us/optout/ . As of November 29, 2026, it publishes \`privacy@courtrecords.us\` for requests by eligible covered persons and inquiries involving expunged/sealed records. Ordinary state data-subject rights requests are directed to a linked online rights form. The Louisiana and Florida state pages repeat these distinctions. It is **incorrect** to count each state brand as an independently accepted ordinary email removal request, or to assume that covered-person status applies to every customer.
