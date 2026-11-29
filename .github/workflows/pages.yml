@@ -85,5 +85,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: pages-dist
+      - name: Allow GitHub Pages artifact to become available
+        run: sleep 15
       - id: deployment
         uses: actions/deploy-pages@v4
