@@ -1,0 +1,50 @@
+# PrivacyDucks — People-search provider channel research
+
+Last initial source review: 2026-11-28 (US Central). This is an internal operations reference, **not** marketing copy and not a verified removal-completion log.
+
+## Scope and truth in advertising
+
+The uploaded source list has 420 entries / 417 unique domains. Of those, 277 are categorized people-search entries / 276 unique domains. 14 of those 277 overlap our existing 22 registered managed-service targets. The other 263 source rows contain 262 additional unique domains (one duplicate FloridaParcels domain).
+
+Research priority wave 1 = 14 existing-list overlaps; wave 2 = 15 additional prominent websites; wave 3 = remaining 248 people-search entries; wave 9 = the other 143 entries.
+
+**None of the newly researched providers has been added to the production 22-target managed service.** Documentation of a submission route does not mean a request has been made, a removal completed, or an automatic scanning integration deployed.
+
+Provider channel review data lives in `public.provider_optout_research` with admin-only access through the JWT-protected `case-admin` function. All 277 people-search entries have research rows. Proof sources, manual requirements and agent support can be recorded and edited in `admin.html`. The `ready_for_customer_coverage` flag is false for all rows; the admin route editor also forces that flag to false. The existing case site table and scan discovery allowlist were **not** expanded.
+
+## Initial 18 source investigations
+
+| Provider | Channel research | Observed route | Main evidence |
+|---|---|---|---|
+| Spy Dialer | Provider-published route documented | https://www.spydialer.com/optout | https://www.spydialer.com/optout |
+| PeopleSearch.com | Provider-published route documented (links to Whitepages) | https://www.whitepages.com/privacy/consumer-rights | https://peoplesearch.com/privacy-policy/ |
+| AllPeople | Provider-published route documented; form blocked by 429 on retrieval | https://allpeople.com/removal | https://allpeople.com/ |
+| Spokeo | Government reference, direct form inaccessible during research | https://www.spokeo.com/optout | https://oag.ca.gov/node/186310 |
+| PeopleFinders | Secondary lead, direct form inaccessible | https://www.peoplefinders.com/opt-out | https://www.security.org/data-removal/opt-out/peoplefinders/ |
+| PeopleLooker | Secondary lead, needs direct form confirmation | https://www.peoplelooker.com/svc/optout/search/optouts | https://www.defynta.com/blogs/how-to-remove-yourself-from-peoplelooker |
+| InfoTracer | Secondary lead; separately verify special covered-person route | https://infotracer.com/optout | https://brokerremoval.org/infotracer-opt-out/ |
+| MyLife | Secondary lead, profile link + confirmation email | https://www.mylife.com/privacyrequest | https://blog.incogni.com/mylife-opt-out/ |
+| AdvancedBackgroundChecks | Secondary lead; compare /opt-out vs /removal | https://www.advancedbackgroundchecks.com/opt-out | https://www.whatismy-ipaddress.com/advancedbackgroundchecks-opt-out |
+| FamilyTreeNow | Direct provider email previously directed requester to this portal | https://www.familytreenow.com/optout | Provider reply preserved in project mail; portal URL |
+| FastPeopleSearch | Direct provider email previously directed requester to this portal | https://www.fastpeoplesearch.com/removal | Provider reply preserved in project mail; portal URL |
+| Nuwber | Secondary lead; Cloudflare blocks may affect availability | https://www.nuwber.com/removal/link | https://www.defynta.com/blogs/how-to-remove-yourself-from-nuwber |
+| SearchPeopleFree | Secondary lead, email-link form | https://www.searchpeoplefree.com/opt-out | https://www.ghostvault.live/remove-from/searchpeoplefree |
+| SmartBackgroundChecks | Older secondary guide; must recheck | https://www.smartbackgroundchecks.com/opt-out | https://www.idstrong.com/remove-my-information/smartbackgroundchecks-opt-out/ |
+| That's Them | Secondary lead; human-check, separate from Spokeo optout | https://thatsthem.com/optout | https://stateofsurveillance.org/guides/basic/thatsthem-opt-out/ |
+| TruePeopleSearch | Direct provider email previously directed requester to this portal | https://www.truepeoplesearch.com/removal | Provider reply preserved in project mail; portal URL |
+| USPhoneBook | Secondary lead, URL redirects to /removal per independent researchers | https://www.usphonebook.com/removal | https://databrokerfiles.com/usphonebook-opt-out |
+| Whitepages | Provider previously acknowledged a privacy email request, not a completed removal | https://www.whitepages.com/privacy/consumer-rights | Provider reply preserved in project mail; privacy portal URL |
+
+The records above contain research evidence but **do not** certify that a submitted customer request will be accepted. Only Spy Dialer's observed official form explicitly had an authorized-agent option in this research session; for all other providers authorized-agent processing needs separate confirmation.
+
+## Required before enabling each site
+
+1. Verify the domain and actual listing/search workflow with no mock or fabricated person data.
+2. Confirm the **official, current** accepted route for public record suppression; distinguish from marketing cookie optouts or account deletion.
+3. Identify what an authorized agent may submit, what a customer must do personally, and whether signed authorization must be presented.
+4. Note CAPTCHA, human checks, email links, consent requirements, state-specific rights, profile URL handling and response timelines. Do not bypass anti-bot systems.
+5. Record live form tests only with properly authorized real information; never submit customer data without permission or claim submissions were made during research.
+6. Make a human decision about whether that website may be added to customer coverage, then implement a site-specific integration or manual procedure and test RLS, case task creation, evidence logs, status transitions and accurate disclosures.
+7. Only then change the supported-site registry and communicate genuinely expanded coverage; avoid an automatic bulk insertion of the remaining 277 research rows.
+
+Research queue statuses (`provider_research_catalog.review_status`) are separate from channel evidence stages (`provider_optout_research.channel_state`). A new admin evidence record never automatically flips a provider into the production registry or charges a customer.
