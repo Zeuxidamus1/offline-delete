@@ -306,6 +306,14 @@ Deno.serve(async req=>{
    if(channelError||!channel?.reviewed_at||!["form","email","api"].includes(accepted)||
       (accepted==="form"&&!secureForm))
      return response({error:"The provider submission channel is unverified. Document an accepted route before recording a receipt."},409);
+   if(accepted==="email"){
+     const {data:policy,error:policyError}=await db.from("provider_submission_audit")
+       .select("email_submission_status,authorized_agent_status")
+       .eq("site_slug",task.site_slug).maybeSingle();
+     if(policyError||policy?.email_submission_status!=="accepted_by_provider"||
+       !["explicitly_supported","conditional_policy"].includes(policy?.authorized_agent_status))
+       return response({error:"Provider email acceptance and authorized-agent permissions have not been verified."},409);
+   }
    const now=new Date().toISOString();
    const {data:changed,error:updateError}=await db.from("case_removal_correspondence")
       .update({delivery_status:"submitted",delivery_reference:receipt,submitted_at:now,verified_by:user.id,updated_at:now})
