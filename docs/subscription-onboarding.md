@@ -12,7 +12,7 @@ Status: **design and database foundation only**. No subscription Checkout or new
 ## Stable identifiers
 
 - One Supabase auth user is the permanent account identity.
-- `customer_profiles.customer_number` is an immutable, database-generated external support identifier: `PD-C-000001` etc.
+- `customer_profiles.customer_number` stores a unique, randomly generated six-digit number. The customer portal displays it with a `PD-C-` prefix (for example, `PD-C-583914`). This identifier remains stable across cases and subscriptions.
 - Each new paid, authorized removal campaign receives its own `removal_cases.case_number` using the existing yearly case numbering scheme.
 - Canceling, resubscribing, switching plans, or adding a new campaign **does not reissue the customer number** and does not overwrite earlier case records.
 - Account deletion or lawful data-erasure requests follow the privacy retention policy, rather than retaining identifiers forever against customer wishes.
