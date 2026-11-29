@@ -89,6 +89,12 @@ export function matchIndexedCandidate(result, profile, site) {
   // When a page expressly names its subject in the title, do not accept a different
   // person's profile merely because the searched name appears in its URL or excerpt.
   if (prefixed && !titleMatch) return null;
+  // A provider may label the primary record's name inside its indexed excerpt.
+  // Use that solely as a veto if it explicitly conflicts, never as positive proof.
+  const labeledSubject=String(result.content||'').match(
+    /(?:^|[\n\r|])\s*(?:NAME|FULL NAME)\s*:\s*([^\n\r|,]{3,85})/i);
+  if(labeledSubject && !beginsWithIdentity(normalized(labeledSubject[1]),first,last))
+    return null;
   let decodedPath;
   try { decodedPath = decodeURIComponent(url.pathname); } catch { decodedPath = url.pathname; }
   const urlMatch = hasIdentityInPath(decodedPath,first,last);
