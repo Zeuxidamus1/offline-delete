@@ -1072,7 +1072,7 @@ async function initializeManagedCases(user) {
   // subscription entitlement from payment-return URL parameters.
   try{
     const {data:memberships,error:membershipError}=await withTimeout(supabase.from('customer_memberships')
-      .select('plan_code,status,current_period_end,cancel_at_period_end,created_at')
+      .select('id,plan_code,status,stripe_customer_id,stripe_subscription_id,current_period_end,cancel_at_period_end,created_at')
       .eq('user_id',user.id).order('created_at',{ascending:false}).limit(1));
     if(membershipError)throw membershipError;
     membership=memberships?.[0]||null;
@@ -1086,6 +1086,79 @@ async function initializeManagedCases(user) {
   }catch{
     appText('managed-membership-status','Subscription status is temporarily unavailable.');
   }
+  // Read verified subscription authorizations and cases, never draft preview data.
+  const [subscriptionAuthResponse,subscriptionCasesResponse]=await Promise.all([
+    withTimeout(supabase.from('subscription_authorizations')
+      .select('id,membership_id,signed_at,revoked_at')
+      .eq('user_id',user.id).order('signed_at',{ascending:false})).catch(error=>({error})),
+    withTimeout(supabase.from('subscription_cases')
+      .select('case_number,membership_id,status,created_at')
+      .eq('user_id',user.id).order('created_at',{ascending:false})).catch(error=>({error}))
+  ]);
+  let subscriptionAuthorizations=subscriptionAuthResponse.error?[]:subscriptionAuthResponse.data||[];
+  const subscriptionCases=subscriptionCasesResponse.error?[]:subscriptionCasesResponse.data||[];
+  const realSubscriptionCase=subscriptionCases[0]||null;
+  const subscriptionCasePanel=document.getElementById('subscription-case-panel');
+  if(subscriptionCasePanel)subscriptionCasePanel.hidden=!realSubscriptionCase;
+  if(realSubscriptionCase)appText('subscription-case-status',
+    'Case '+realSubscriptionCase.case_number+' · '+realSubscriptionCase.status.replaceAll('_',' '));
+  const billingPanel=document.getElementById('subscription-billing');
+  const manageButton=document.getElementById('subscription-manage');
+  if(billingPanel)billingPanel.hidden=!membership?.stripe_subscription_id;
+  if(membership?.stripe_subscription_id){
+    appText('subscription-billing-status',
+      (membership.plan_code==='plus_monthly'?'Plus':'Basic')+' · '+String(membership.status).replaceAll('_',' '));
+    if(manageButton)manageButton.hidden=!membership.stripe_customer_id;
+  }
+  manageButton?.addEventListener('click',async()=>{
+    manageButton.disabled=true;
+    try{
+      const {data,error}=await supabase.functions.invoke('subscription-portal',{method:'POST',body:{}});
+      if(error||!data?.portal_url)throw new Error('Billing management is not available.');
+      const url=new URL(data.portal_url);
+      if(url.protocol!=='https:'||!['billing.stripe.com','stripe.com'].includes(url.hostname))
+        throw new Error('Invalid billing destination.');
+      window.location.assign(url.href);
+    }catch{
+      appText('subscription-billing-status','Billing management is not open yet.');
+      manageButton.disabled=false;
+    }
+  });
+  const authorizationPanel=document.getElementById('subscription-authorization-panel');
+  const authorizationForm=document.getElementById('subscription-auth-form');
+  const authStatus=document.getElementById('subscription-auth-status');
+  const matchingAuthorization=subscriptionAuthorizations.find(
+    a=>a.membership_id===membership?.id);
+  if(authorizationPanel)authorizationPanel.hidden=!(membership&&membership.status==='active');
+  if(matchingAuthorization){
+    if(authorizationForm)authorizationForm.hidden=true;
+    if(authStatus)authStatus.textContent=matchingAuthorization.revoked_at
+      ?'Authorization revoked.'
+      :'Authorized on '+formatDate(matchingAuthorization.signed_at)+'.';
+  }
+  if(authorizationForm){
+    authorizationForm.addEventListener('submit',async event=>{
+      event.preventDefault();
+      if(!authorizationForm.reportValidity())return;
+      const signedName=document.getElementById('subscription-signed-name').value.trim();
+      const consentAccepted=document.getElementById('subscription-sign-consent').checked;
+      const submit=document.getElementById('subscription-sign-button');
+      submit.disabled=true;
+      if(authStatus)authStatus.textContent='Saving authorization…';
+      try{
+        const {data,error}=await supabase.functions.invoke('subscription-authorization',{
+          method:'POST',body:{action:'sign',signed_name:signedName,
+            consent_version:'subscription-removal-v1',consent_accepted:consentAccepted}
+        });
+        if(error||!data?.authorized)throw new Error('Authorization unavailable');
+        window.location.reload();
+      }catch{
+        if(authStatus)authStatus.textContent='Could not save authorization.';
+        submit.disabled=false;
+      }
+    });
+  }
+
   const cases=casesResponse.data||[];
   const authorizations=authorizationsResponse.data||[];
   const sites=sitesResponse.data||[];
