@@ -26,7 +26,7 @@ function scene(){
   customer_memberships:[],subscription_checkout_attempts:[],
   subscription_refund_requests:[],subscription_billing_events:[],subscription_cases:[]
  };
- let refundPosts=0,checkoutPosts=0,subDeletes=0,refundReadStatus='succeeded';
+ let refundPosts=0,checkoutPosts=0,subDeletes=0,refundReadStatus='succeeded',frozen=0;
  const now=Math.floor(Date.now()/1000);
  const invoice={id:'in_test',subscription:'sub_test',status:'paid',paid:true,
   billing_reason:'subscription_create',amount_paid:1299,
@@ -136,6 +136,8 @@ function scene(){
    }
    return response(stripeSub);
   }
+  if(path==='/v1/test_helpers/test_clocks/clock_test')return response({
+    id:'clock_test',frozen_time:frozen,status:'ready'});
   if(path==='/v1/invoices')return response({data:[invoice],has_more:false});
   if(path==='/v1/invoice_payments')
    return response({data:[{status:'paid',payment:{type:'payment_intent',
@@ -155,7 +157,8 @@ function scene(){
  }
  return {data,invoice,stripeSub,sessions,createClient,fakeFetch,requests,
   get refundPosts(){return refundPosts},get checkoutPosts(){return checkoutPosts},
-  get subDeletes(){return subDeletes},setRefundReadStatus(value){refundReadStatus=value;}};
+  get subDeletes(){return subDeletes},setRefundReadStatus(value){refundReadStatus=value;},
+  setTestClock(time){frozen=time;stripeSub.test_clock='clock_test';}};
 }
 
 let edgeCounter=0;
@@ -382,4 +385,22 @@ test('saved successful refund is rechecked with Stripe and pending is not displa
  assert.equal(result.body.refund_status,'submitted');
  assert.equal(ctx.data.subscription_refund_requests[0].status,'submitted');
  assert.equal(ctx.refundPosts,0);
+});
+
+test('Stripe Test Clocks advance refund windows without waiting for real wall time',async()=>{
+ const ctx=scene();
+ const clockTime=Math.floor(Date.now()/1000)+20*DAY;
+ ctx.setTestClock(clockTime);
+ ctx.invoice.billing_reason='subscription_cycle';
+ ctx.invoice.status_transitions.paid_at=clockTime-3*DAY;
+ ctx.data.customer_memberships.push({id:'member_test',user_id:USER,status:'active',
+  stripe_subscription_id:'sub_test',stripe_customer_id:'cus_test',created_at:new Date().toISOString()});
+ const handler=await loadEdge('subscription-cancel',ctx);
+ const response=await call(handler,'POST',{});
+ assert.equal(response.status,200);
+ assert.equal(response.body.refund_status,'succeeded');
+ assert.equal(ctx.refundPosts,1);
+ assert.ok(ctx.requests.some(r=>r.path==='/v1/test_helpers/test_clocks/clock_test'));
+ assert.equal(ctx.data.subscription_refund_requests[0].requested_at,
+  new Date(clockTime*1000).toISOString());
 });
