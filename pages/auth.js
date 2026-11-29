@@ -1258,6 +1258,62 @@ async function initializeManagedCases(user) {
   if(intake)intake.hidden=true;
   if(form)form.hidden=true; // Legacy one-time order intake must not create new monthly cases.
 
+  const basicSelectionButton=document.getElementById('select-basic-plan');
+  const plusSelectionButton=document.getElementById('select-plus-plan');
+  const selectionFeedback=document.getElementById('plan-selection-feedback');
+  const selectionButtons=[basicSelectionButton,plusSelectionButton];
+  const planName=code=>code==='plus_monthly'?'Plus':'Basic';
+  const showSelectedPlan=code=>{
+    for(const [button,planCode] of [
+      [basicSelectionButton,'basic_monthly'],
+      [plusSelectionButton,'plus_monthly']
+    ]){
+      if(!button)continue;
+      const selected=code===planCode;
+      button.setAttribute('aria-pressed',String(selected));
+      button.closest('.plan-compare-card')?.classList.toggle('is-selected',selected);
+    }
+    if(selectionFeedback){
+      selectionFeedback.hidden=!code;
+      selectionFeedback.textContent=code
+        ?planName(code)+' selected. Subscription enrollment is not open yet.'
+        :'';
+    }
+  };
+  try{
+    const {data,error}=await withTimeout(supabase.from('customer_plan_selections')
+      .select('plan_code').eq('user_id',user.id).maybeSingle());
+    if(error)throw error;
+    showSelectedPlan(data?.plan_code||null);
+  }catch{
+    if(selectionFeedback){
+      selectionFeedback.hidden=false;
+      selectionFeedback.textContent='Unable to load your plan selection.';
+    }
+  }
+  async function savePlanSelection(code){
+    selectionButtons.forEach(button=>{if(button)button.disabled=true;});
+    try{
+      const {data,error}=await withTimeout(supabase.from('customer_plan_selections')
+        .upsert({user_id:user.id,plan_code:code,selected_at:new Date().toISOString()},{onConflict:'user_id'})
+        .select('plan_code').single());
+      if(error)throw error;
+      showSelectedPlan(data.plan_code);
+      if(membership&&['active','trialing'].includes(membership.status)&&selectionFeedback){
+        selectionFeedback.textContent+=' Your existing subscription is unchanged.';
+      }
+    }catch{
+      if(selectionFeedback){
+        selectionFeedback.hidden=false;
+        selectionFeedback.textContent='Could not save your choice. Please try again.';
+      }
+    }finally{
+      selectionButtons.forEach(button=>{if(button)button.disabled=false;});
+    }
+  }
+  basicSelectionButton?.addEventListener('click',()=>savePlanSelection('basic_monthly'));
+  plusSelectionButton?.addEventListener('click',()=>savePlanSelection('plus_monthly'));
+
 }
 
 async function initializeAdminGmail() {
