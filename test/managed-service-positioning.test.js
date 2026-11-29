@@ -79,9 +79,10 @@ test('proposed monthly plans cannot accidentally start the old one-time checkout
  assert.match(managed,/\$19\.99/);
  assert.ok(managed.includes('id="managed-select-basic"'));
  assert.ok(managed.includes('id="managed-select-plus"'));
- assert.ok(managed.includes('id="managed-plan-preview"'));
+ assert.ok(!managed.includes('id="managed-plan-preview"'));
+ assert.ok(!managed.includes('id="managed-onboarding"'));
  const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
- assert.ok(js.includes("plusButton?.addEventListener('click',()=>renderEnrollment('plus'))"));
+ assert.ok(js.includes("plusButton?.addEventListener('click',()=>setPlanSelection('plus'))"));
  assert.ok(js.includes("if(intake)intake.hidden=true;"));
  assert.ok(js.includes("Customer number: '+profile.customer_number"));
  assert.ok(managed.includes('id="managed-customer-number"'));
@@ -109,16 +110,17 @@ test('dashboard renders verified progress, account summary, and real cases only'
  assert.ok(!dash.includes('Paid Cases'));
 });
 
-test('enrollment roadmap displays verified progress and never creates a case from plan clicks',()=>{
+test('plan page omits the onboarding card and hides My Cases until genuine cases exist',()=>{
  const {pages}=extractBuild();
  const managed=pages.managed;
- for(const id of ['managed-onboarding','enroll-plan-status','enroll-profile-status','enroll-payment-status',
- 'enroll-authorization-status','enroll-case-status','enroll-next-message','enroll-next-link']){
-  assert.ok(managed.includes('id="'+id+'"'),id);
- }
+ assert.ok(!managed.includes('Getting started'));
+ assert.ok(!managed.includes('managed-onboarding'));
+ assert.ok(!managed.includes('enroll-authorization-terms'));
+ assert.ok(!managed.includes('managed-plan-preview'));
+ assert.ok(managed.includes('id="managed-cases-panel" hidden'));
+ assert.ok(managed.includes('id="managed-cases-list"'));
  const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
- assert.ok(js.includes("renderEnrollment('basic')"));
+ assert.ok(js.includes("casesPanel.hidden=cases.length===0"));
+ assert.ok(js.includes("if(!cases.length)list.replaceChildren()"));
  assert.ok(js.includes("form.hidden=true; // Legacy one-time order intake"));
- assert.ok(js.includes("membership&&['active','trialing'].includes(membership.status)"));
- assert.ok(js.includes("No removal case created yet"));
 });
