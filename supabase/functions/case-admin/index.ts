@@ -53,7 +53,7 @@ Deno.serve(async req=>{
    }catch{return false}};
    if(!/^[a-z0-9-]{2,60}$/.test(slug)||!emailValues.includes(emailStatus)||
      !agents.includes(agentStatus)||!actions.includes(action)||!sources.includes(basis)||
-     notes.length>2000||email.length>254||(email!==""&&!/^[^ @]+@[^ @]+\\.[^ @]+$/.test(email))||
+     notes.length>2000||email.length>254||(email!==""&&!/^[^ @]+@[^ @]+\.[^ @]+$/.test(email))||
      (source!==""&&!https(source)))
      return response({error:"Invalid provider submission audit"},400);
    if(emailStatus==="accepted_by_provider"&&(!email||!source||
