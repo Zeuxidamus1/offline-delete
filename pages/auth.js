@@ -1259,14 +1259,65 @@ async function initializeManagedCases(user) {
   if(form)form.hidden=true; // Legacy one-time order intake must not create new monthly cases.
   const planButton=document.getElementById('managed-select-basic');
   const plusButton=document.getElementById('managed-select-plus');
-  function setPlanSelection(plan){
-    const plus=plan==='plus';
-    if(planButton)planButton.setAttribute('aria-pressed',String(!plus));
-    if(plusButton)plusButton.setAttribute('aria-pressed',String(plus));
+  const detailPanel=document.getElementById('managed-plan-details');
+  const detailTitle=document.getElementById('managed-plan-detail-title');
+  const detailPrice=document.getElementById('managed-plan-detail-price');
+  const detailBenefits=document.getElementById('managed-plan-benefits');
+  const detailLimitation=document.getElementById('managed-plan-limitation');
+  const closeDetails=document.getElementById('managed-plan-close');
+  let displayedPlan=null;
+  const planDetails={
+    basic:{
+      title:'Basic protection',
+      price:'$12.99 per month',
+      benefits:[
+        'Removal requests from supported standard people-search websites',
+        'Ongoing monitoring and repeat requests while subscribed',
+        'Case tracking and verified removal updates'
+      ],
+      limitation:'Requests depend on each website’s supported removal process. Removal is not guaranteed.'
+    },
+    plus:{
+      title:'Plus protection',
+      price:'$19.99 per month',
+      benefits:[
+        'Everything included in Basic protection',
+        'Submit additional website URLs for review',
+        'Eligible custom removal requests when the website permits them'
+      ],
+      limitation:'Custom URLs are reviewed individually. Not every website accepts removal requests, and removal is not guaranteed.'
+    }
+  };
+  function closePlanDetails(){
+    displayedPlan=null;
+    if(detailPanel)detailPanel.hidden=true;
+    if(planButton){planButton.setAttribute('aria-expanded','false');planButton.textContent='View Basic';}
+    if(plusButton){plusButton.setAttribute('aria-expanded','false');plusButton.textContent='View Plus';}
   }
-  planButton?.addEventListener('click',()=>setPlanSelection('basic'));
-  plusButton?.addEventListener('click',()=>setPlanSelection('plus'));
-  setPlanSelection('basic');
+  function showPlanDetails(plan){
+    if(!detailPanel||!detailTitle||!detailBenefits)return;
+    if(displayedPlan===plan&&!detailPanel.hidden){closePlanDetails();return;}
+    const info=planDetails[plan];
+    if(!info)return;
+    displayedPlan=plan;
+    detailTitle.textContent=info.title;
+    if(detailPrice)detailPrice.textContent=info.price;
+    detailBenefits.replaceChildren();
+    for(const benefit of info.benefits){
+      const li=document.createElement('li');
+      li.textContent=benefit;
+      detailBenefits.append(li);
+    }
+    if(detailLimitation)detailLimitation.textContent=info.limitation;
+    detailPanel.hidden=false;
+    if(planButton){planButton.setAttribute('aria-expanded',String(plan==='basic'));planButton.textContent=plan==='basic'?'Hide Basic details':'View Basic';}
+    if(plusButton){plusButton.setAttribute('aria-expanded',String(plan==='plus'));plusButton.textContent=plan==='plus'?'Hide Plus details':'View Plus';}
+    detailPanel.scrollIntoView({behavior:'smooth',block:'nearest'});
+  }
+  planButton?.addEventListener('click',()=>showPlanDetails('basic'));
+  plusButton?.addEventListener('click',()=>showPlanDetails('plus'));
+  closeDetails?.addEventListener('click',closePlanDetails);
+  closePlanDetails();
 }
 
 async function initializeAdminGmail() {
