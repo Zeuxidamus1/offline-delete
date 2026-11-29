@@ -199,7 +199,7 @@ test('public FAQ has dedicated expandable question cards, founder information an
  assert.ok(build.includes("Who owns PrivacyDucks?"));
  assert.ok(build.includes("founded by Jacob Russo"));
  assert.ok(build.includes("a decade of law enforcement experience"));
- assert.ok(build.includes('These are proposed launch prices, not active checkout options'));
+ assert.ok(build.includes('Subscription checkout is not yet open'));
  assert.ok(build.includes("Which websites does PrivacyDucks cover?"));
  assert.ok(!build.includes("Does PrivacyDucks remove listings automatically?"));
  assert.ok(client.includes("(page === 'home' || page === 'why' || page === 'faq') && !user"));
