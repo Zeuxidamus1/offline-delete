@@ -1744,6 +1744,24 @@ async function initializeAdminOperations(user) {
         button.className='listing-secondary';button.textContent='Save audit';
         const result=document.createElement('small');result.setAttribute('role','status');
         form.append(button,result);
+        const inquiry=document.createElement('button');
+        inquiry.type='button';inquiry.className='listing-secondary';
+        inquiry.textContent='Copy provider policy inquiry';
+        inquiry.addEventListener('click',async()=>{
+          const text='Subject: Confirmation of authorized-agent privacy removal process - '+item.name+
+            '\\n\\nHello,\\n\\nPrivacyducks assists individuals with privacy and public-listing removal requests. We are researching your current process and are NOT submitting a consumer request with this inquiry.\\n\\n'+
+            '1. Do you accept public listing suppression or opt-out requests from an authorized agent with the person\\'s signed permission?\\n'+
+            '2. Do you accept requests by email? If yes, which verified address and required subject should an agent use?\\n'+
+            '3. If not by email, what is the official opt-out form or privacy portal?\\n'+
+            '4. What documents, profile URLs, email/phone confirmations or other first-party actions are required?\\n'+
+            '5. Does the request suppress the public listing, or only opt out of sale/sharing?\\n\\n'+
+            'Please share a link to the current policy or documented submission instructions. No personal information is included in this message.\\n\\nThank you,\\nPrivacyducks';
+          try{
+            await navigator.clipboard.writeText(text);
+            result.textContent='Policy inquiry copied. Confirm the provider contact before sending; no request was submitted.';
+          }catch{result.textContent='Clipboard unavailable in this browser.';}
+        });
+        form.append(inquiry);
         form.addEventListener('submit',async event=>{
           event.preventDefault();
           button.disabled=true;result.textContent='Saving…';
