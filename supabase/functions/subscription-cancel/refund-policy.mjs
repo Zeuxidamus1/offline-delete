@@ -28,6 +28,7 @@ export function mostRecentPaidInvoice(invoices,subscriptionId) {
     const owned=invoice.subscription===subscriptionId||
       invoice.parent?.subscription_details?.subscription===subscriptionId;
     return owned&&invoice.status==="paid"&&invoice.paid===true&&
+      Number.isSafeInteger(invoice.amount_paid)&&invoice.amount_paid>0&&
       Number.isSafeInteger(invoice.status_transitions?.paid_at)&&
       invoice.status_transitions.paid_at>0;
   }).sort((a,b)=>
