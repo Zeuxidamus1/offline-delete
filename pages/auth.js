@@ -1257,73 +1257,7 @@ async function initializeManagedCases(user) {
   const intake=document.getElementById('managed-intake');
   if(intake)intake.hidden=true;
   if(form)form.hidden=true; // Legacy one-time order intake must not create new monthly cases.
-  const planButton=document.getElementById('managed-select-basic');
-  const plusButton=document.getElementById('managed-select-plus');
-  const detailPanel=document.getElementById('managed-plan-details');
-  const detailTitle=document.getElementById('managed-plan-detail-title');
-  const detailPrice=document.getElementById('managed-plan-detail-price');
-  const detailBenefits=document.getElementById('managed-plan-benefits');
-  const detailBenefitsHeading=document.getElementById('managed-plan-benefits-heading');
-  const detailLimitation=document.getElementById('managed-plan-limitation');
-  const closeDetails=document.getElementById('managed-plan-close');
-  let displayedPlan=null;
-  const planDetails={
-    basic:{
-      title:'Stay off public information sites, hassle-free',
-      price:'$12.99 per month',
-      benefitsHeading:'Automated data removal',
-      benefits:[
-        '50+ public information sites targeted for coverage',
-        'Removal of multiple emails, addresses and phone numbers',
-        'Recurring removals'
-      ],
-      limitation:'Planned Basic coverage. The supported provider list is being verified before enrollment opens. Individual removals depend on each website’s rules and are not guaranteed.'
-    },
-    plus:{
-      title:'Plus',
-      price:'$19.99 per month',
-      benefitsHeading:'Additional features',
-      benefits:[
-        'Up to 5 custom website URL requests per month for review and eligible removal',
-        'Priority review of removal requests',
-        'Assistance requesting removal of eligible outdated personal information from Google and Bing search results',
-        'Detailed monthly reports covering verified findings, submitted requests, confirmed removals and outstanding issues',
-        'Priority customer support'
-      ],
-      limitation:'Planned features. Custom URLs require review. Removals are not guaranteed.'
-    }
-  };
-  function closePlanDetails(){
-    displayedPlan=null;
-    if(detailPanel)detailPanel.hidden=true;
-    if(planButton){planButton.setAttribute('aria-expanded','false');planButton.textContent='View Basic';}
-    if(plusButton){plusButton.setAttribute('aria-expanded','false');plusButton.textContent='View Plus';}
-  }
-  function showPlanDetails(plan){
-    if(!detailPanel||!detailTitle||!detailBenefits)return;
-    if(displayedPlan===plan&&!detailPanel.hidden){closePlanDetails();return;}
-    const info=planDetails[plan];
-    if(!info)return;
-    displayedPlan=plan;
-    detailTitle.textContent=info.title;
-    if(detailPrice)detailPrice.textContent=info.price;
-    if(detailBenefitsHeading)detailBenefitsHeading.textContent=info.benefitsHeading;
-    detailBenefits.replaceChildren();
-    for(const benefit of info.benefits){
-      const li=document.createElement('li');
-      li.textContent=benefit;
-      detailBenefits.append(li);
-    }
-    if(detailLimitation)detailLimitation.textContent=info.limitation;
-    detailPanel.hidden=false;
-    if(planButton){planButton.setAttribute('aria-expanded',String(plan==='basic'));planButton.textContent=plan==='basic'?'Hide Basic details':'View Basic';}
-    if(plusButton){plusButton.setAttribute('aria-expanded',String(plan==='plus'));plusButton.textContent=plan==='plus'?'Hide Plus details':'View Plus';}
-    detailPanel.scrollIntoView({behavior:'smooth',block:'nearest'});
-  }
-  planButton?.addEventListener('click',()=>showPlanDetails('basic'));
-  plusButton?.addEventListener('click',()=>showPlanDetails('plus'));
-  closeDetails?.addEventListener('click',closePlanDetails);
-  closePlanDetails();
+
 }
 
 async function initializeAdminGmail() {
