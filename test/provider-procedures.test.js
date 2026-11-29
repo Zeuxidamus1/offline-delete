@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { canRecordManualSubmission, getProviderProcedure } from '../pages/provider-procedures.js';
+import { canRecordManualSubmission, getProviderProcedure, providerTaskGuidance } from '../pages/provider-procedures.js';
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 
@@ -59,4 +59,30 @@ test('first ten provider guides are admin-only, source-linked, and do not author
  }
  assert.match(getProviderProcedure('clustrmaps').customerStep,/offline|unavailable/i);
  assert.equal(canRecordManualSubmission({accepted_channel:'unverified',reviewed_at:new Date().toISOString()}),false);
+});
+
+test('admin tasks surface next action without granting submission permission',()=>{
+ const pending=providerTaskGuidance('whitepages',null,'awaiting_verified_channel',true,false);
+ assert.equal(pending.state,'verify_channel');
+ assert.equal(pending.approved,false);
+ assert.match(pending.customerStep,/phone/i);
+ const unpaid=providerTaskGuidance('whitepages',null,null,false,false);
+ assert.equal(unpaid.state,'payment_required');
+ const revoked=providerTaskGuidance('whitepages',null,null,true,true);
+ assert.equal(revoked.state,'authorization_revoked');
+ const form={accepted_channel:'form',submission_url:'https://www.whitepages.com/suppression-requests',reviewed_at:'2026-11-29'};
+ const ready=providerTaskGuidance('whitepages',form,null,true,false);
+ assert.equal(ready.state,'manual_processing');
+ assert.equal(ready.approved,true);
+ assert.equal(ready.instructionsUrl,form.submission_url);
+ const submitted=providerTaskGuidance('whitepages',form,'submitted',true,false);
+ assert.equal(submitted.state,'submission_recorded');
+ assert.match(submitted.headline,/verify the public listing/i);
+});
+test('admin queue shows per-task guidance ahead of manual actions',()=>{
+ const js=read('pages/auth.js');
+ assert.ok(js.includes('providerTaskGuidance(task.site_slug,channel,letter?.delivery_status,paid,revoked)'));
+ assert.ok(js.includes("item.append(title,meta,nextAction,row)"));
+ assert.ok(js.includes('View provider instructions (not approved for submission)'));
+ assert.ok(!js.includes('nextAction.append(record)'));
 });
