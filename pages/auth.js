@@ -974,7 +974,15 @@ async function initializeManagedCases(user) {
       head.textContent='Case '+item.id.slice(0,8).toUpperCase()+' · '+formatDate(item.created_at)+' · '+
         (item.payment_status==='paid'?'Paid':item.payment_status==='pending'?'Payment pending':'Not paid');
       const note=document.createElement('p');
-      note.textContent='Status: '+item.status+' · '+tasks.length+' websites · '+tasks.filter(t=>t.status==='verified_removed').length+' verified removed';
+      const customForCase=customRequests.filter(x=>x.case_id===item.id);
+      const removed=tasks.filter(t=>t.status==='verified_removed').length+
+        customForCase.filter(x=>x.status==='verified_removed').length;
+      const submitted=tasks.filter(t=>t.status==='sent').length+
+        customForCase.filter(x=>x.status==='submitted').length;
+      const needsYou=tasks.filter(t=>t.status==='customer_action').length+
+        customForCase.filter(x=>x.status==='needs_customer').length;
+      note.textContent='Status: '+item.status+' · '+(tasks.length+customForCase.length)+' requests · '+
+        submitted+' submitted · '+removed+' verified removed'+(needsYou?' · '+needsYou+' need your action':'');
       card.append(head,note);
       if(checkoutReady && item.payment_status!=='paid' && authRow && !authRow.revoked_at){
         const pay=makeAction('Pay $25 Securely','listing-confirm',async()=>{
