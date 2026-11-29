@@ -76,7 +76,7 @@ test('proposed monthly plans cannot accidentally start the old one-time checkout
  assert.ok(managed.includes('id="managed-select-plus"'));
  assert.ok(managed.includes('id="managed-plan-preview"'));
  const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
- assert.ok(js.includes("plusButton?.addEventListener('click',()=>showPlan('plus'))"));
+ assert.ok(js.includes("plusButton?.addEventListener('click',()=>renderEnrollment('plus'))"));
  assert.ok(js.includes("if(intake)intake.hidden=true;"));
  assert.ok(js.includes("Customer number: '+profile.customer_number"));
  assert.ok(managed.includes('id="managed-customer-number"'));
@@ -94,4 +94,18 @@ test('dashboard shows one contextual onboarding step without inventing case prog
   assert.ok(js.includes("const nextAction=!complete"));
   assert.ok(js.includes("New subscriptions are not open yet."));
   assert.ok(js.includes("paid.length"));
+});
+
+test('enrollment roadmap displays verified progress and never creates a case from plan clicks',()=>{
+ const {pages}=extractBuild();
+ const managed=pages.managed;
+ for(const id of ['managed-onboarding','enroll-plan-status','enroll-profile-status','enroll-payment-status',
+ 'enroll-authorization-status','enroll-case-status','enroll-next-message','enroll-next-link']){
+  assert.ok(managed.includes('id="'+id+'"'),id);
+ }
+ const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
+ assert.ok(js.includes("renderEnrollment('basic')"));
+ assert.ok(js.includes("form.hidden=true; // Legacy one-time order intake"));
+ assert.ok(js.includes("membership&&['active','trialing'].includes(membership.status)"));
+ assert.ok(js.includes("No removal case created yet"));
 });
