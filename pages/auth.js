@@ -840,16 +840,18 @@ function initializeRemovalVerification(user,removals,findings,checks) {
 
 async function initializeCustomerDashboard(user) {
  const state=document.getElementById('app-status');
- if(state)state.textContent='Loading dashboard…';
- const [profileRes,casesRes,updatesRes,tasksRes]=await Promise.all([
-  withTimeout(supabase.from('customer_profiles').select('first_name,last_name,consent_to_search,updated_at,customer_number').eq('user_id',user.id).maybeSingle()).catch(error=>({error})),
-  withTimeout(supabase.from('removal_cases').select('id,case_number,service_type,price_cents,created_at,paid_at,status,payment_status').eq('user_id',user.id).order('created_at',{ascending:false}).limit(100)).catch(error=>({error})),
+ if(state)state.textContent='Loading your dashboard…';
+ const [profileRes,casesRes,updatesRes,tasksRes,membershipRes,authorizationRes]=await Promise.all([
+  withTimeout(supabase.from('customer_profiles').select('first_name,last_name,consent_to_search,customer_number').eq('user_id',user.id).maybeSingle()).catch(error=>({error})),
+  withTimeout(supabase.from('removal_cases').select('id,case_number,authorization_id,service_type,status,payment_status,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(100)).catch(error=>({error})),
   withTimeout(supabase.from('customer_case_updates').select('case_id,site_slug,status,message,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(25)).catch(error=>({error})),
-  withTimeout(supabase.from('case_site_tasks').select('case_id,status').eq('user_id',user.id)).catch(error=>({error}))
+  withTimeout(supabase.from('case_site_tasks').select('case_id,status').eq('user_id',user.id)).catch(error=>({error})),
+  withTimeout(supabase.from('customer_memberships').select('plan_code,status,current_period_end,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(20)).catch(error=>({error})),
+  withTimeout(supabase.from('customer_authorizations').select('id,signed_at,revoked_at').eq('user_id',user.id).order('signed_at',{ascending:false}).limit(50)).catch(error=>({error}))
  ]);
  if(profileRes.error||casesRes.error||updatesRes.error||tasksRes.error){
-   if(state)state.textContent='Dashboard information could not be loaded. Refresh to try again.';
-   return;
+  if(state)state.textContent='Dashboard information could not be loaded. Refresh to try again.';
+  return;
  }
  if(state)state.textContent='';
  const profile=profileRes.data;
@@ -857,32 +859,76 @@ async function initializeCustomerDashboard(user) {
  const paid=cases.filter(c=>c.payment_status==='paid');
  const tasks=tasksRes.data||[];
  const complete=Boolean(profile?.first_name&&profile?.last_name&&profile?.consent_to_search);
+ const authorizations=authorizationRes.error?[]:authorizationRes.data||[];
+ const activeCase=paid.find(c=>!['completed','canceled','cancelled','closed'].includes(String(c.status).toLowerCase()))||null;
+ const currentCase=activeCase||paid[0]||null;
+ const activeAuthorization=Boolean(currentCase&&authorizations.some(a=>a.id===currentCase.authorization_id&&a.signed_at&&!a.revoked_at));
+ const memberships=membershipRes.error?[]:membershipRes.data||[];
+ const activeMembership=memberships.find(m=>['active','trialing'].includes(m.status))||null;
+ const latestMembership=memberships[0]||null;
+ const plan=activeMembership||latestMembership;
+ const planName=plan?.plan_code==='plus_monthly'?'Plus':plan?.plan_code==='basic_monthly'?'Basic':null;
+ const subscriptionStatus=membershipRes.error?'Unavailable':activeMembership?'Active':latestMembership?
+  String(latestMembership.status).replaceAll('_',' '):'Not active';
+ const needsAction=tasks.filter(t=>paid.some(c=>c.id===t.case_id)&&t.status==='customer_action').length;
+ const customerNumber=profile?.customer_number||null;
  appText('profile-greeting',profile?.first_name?'Welcome, '+profile.first_name:'');
- appText('dashboard-customer-number',profile?.customer_number?'Customer number: '+profile.customer_number:'Customer number: Complete My Information to receive yours');
- const nextDetail=document.getElementById('dashboard-next-step-detail');
- const nextLink=document.getElementById('dashboard-next-step-link');
- const nextAction=!complete
-   ?{message:'Complete your private information before starting your removal service.',text:'Complete My Information',url:'./profile.html'}
-   :paid.length
-     ?{message:'Review your existing removal case, provider requests, and any items that require your attention.',text:'View My Cases',url:'./managed.html'}
-     :{message:'Your information is saved. Review the proposed Basic and Plus plans. New subscriptions are not open yet.',text:'View Plans',url:'./managed.html'};
- if(nextDetail)nextDetail.textContent=nextAction.message;
- if(nextLink){nextLink.textContent=nextAction.text;nextLink.href=nextAction.url;}
- appText('dashboard-profile-status',complete?'Saved':'Not completed');
- appText('dashboard-cases-count',String(paid.length));
- appText('dashboard-action-count',String(tasks.filter(t=>paid.some(c=>c.id===t.case_id)&&t.status==='customer_action').length));
- appText('dashboard-profile-detail',complete?'Information saved.':'Complete your information to select a removal package.');
- const profileLink=document.getElementById('dashboard-profile-link');
- if(profileLink)profileLink.textContent=complete?'Edit Information':'Complete My Information';
- displayItems('dashboard-cases-list',cases,
-  complete?'No paid cases yet. Choose a plan to continue.':'No cases yet. Complete My Information to continue.',c=>{
-    const label=c.case_number?'Case '+c.case_number:'Order awaiting payment';
-    const description=(c.service_type==='basic_10'?'Basic Cleanup':c.service_type==='managed_22'?'Legacy Managed Service':'Selected Plan')+
-      ' · $'+(c.price_cents/100).toFixed(2)+' · '+(c.payment_status==='paid'?'Paid':c.payment_status==='pending'?'Payment pending':'Payment not completed');
-    return buildRow(label,description,c.payment_status==='paid'?c.status:'Not active');
+ appText('dashboard-customer-number',customerNumber?'Customer '+customerNumber:'Customer number pending');
+ appText('dashboard-account-status',activeCase?'Case in progress':!complete?'Setup in progress':activeMembership?'Subscription active':'Setup not finished');
+ appText('dashboard-summary-customer',customerNumber||'Assigned after profile setup');
+ appText('dashboard-summary-plan',membershipRes.error?'Unavailable':planName||'Not selected');
+ appText('dashboard-summary-subscription',subscriptionStatus);
+ appText('dashboard-summary-case',currentCase?.case_number||'None');
+ appText('dashboard-summary-action',needsAction?needsAction+' item'+(needsAction===1?'':'s')+' requiring attention':'No action required');
+ const checklist=[
+  ['profile',complete],
+  ['authorization',activeAuthorization],
+  ['subscription',Boolean(activeMembership)],
+  ['case',Boolean(activeCase)]
+ ];
+ // Every status comes from persisted account records, not the plan preview.
+ const stages=checklist.filter(([,done])=>done).length;
+ appText('dashboard-progress-count',stages+' of 4 complete');
+ for(const [name,done] of checklist){
+  const item=document.getElementById('dashboard-step-'+name);
+  if(item)item.classList.toggle('is-complete',done);
+  appText('dashboard-step-'+name+'-status',done?'Complete':name==='subscription'?'Not active':'Not started');
+ }
+ const heading=document.getElementById('dashboard-next-step-heading');
+ const detail=document.getElementById('dashboard-next-step-detail');
+ const link=document.getElementById('dashboard-next-step-link');
+ const nextAction=!complete?
+  {heading:'Complete Your Setup',message:'Add the personal information needed to identify your records and prepare your privacy service.',text:'Continue Setup',url:'./profile.html'}:
+  needsAction&&activeCase?
+   {heading:'Your Attention Is Needed',message:'A provider needs information or verification from you. Review your case to continue.',text:'Review My Case',url:'./managed.html'}:
+  activeCase?
+   {heading:'Your Removal Case Is Underway',message:'Follow verified request progress and any updates from providers in one place.',text:'View My Case',url:'./managed.html'}:
+  {heading:'Choose Your Protection Plan',message:'Your information is saved. Compare Basic and Plus to see what will be included when subscriptions open.',text:'View Plans',url:'./managed.html'};
+ if(heading)heading.textContent=nextAction.heading;
+ if(detail)detail.textContent=nextAction.message;
+ if(link){link.setAttribute('href',nextAction.url);link.replaceChildren(document.createTextNode(nextAction.text+' '));
+  const arrow=document.createElement('span');arrow.setAttribute('aria-hidden','true');arrow.textContent='→';link.append(arrow);}
+ const casePanel=document.getElementById('dashboard-case-panel');
+ if(casePanel)casePanel.hidden=!paid.length;
+ if(paid.length){
+  displayItems('dashboard-cases-list',paid,'',c=>{
+   const label=c.case_number?'Case '+c.case_number:'Case awaiting verified payment';
+   const relevant=tasks.filter(t=>t.case_id===c.id);
+   const actionCount=relevant.filter(t=>t.status==='customer_action').length;
+   const description=String(c.status).replaceAll('_',' ')+
+     ' · '+relevant.length+' provider task'+(relevant.length===1?'':'s')+
+     (actionCount?' · '+actionCount+' need your action':'');
+   return buildRow(label,description,'Paid');
   });
- displayItems('dashboard-case-updates',updatesRes.data||[],'No case updates yet.',u=>
-   buildRow(u.message,(u.site_slug||'Case')+' · '+formatDate(u.created_at),u.status.replaceAll('_',' ')));
+  const updates=(updatesRes.data||[]).filter(u=>paid.some(c=>c.id===u.case_id));
+  const updatesPanel=document.getElementById('dashboard-updates-panel');
+  if(updatesPanel)updatesPanel.hidden=!updates.length;
+  if(updates.length){
+   displayItems('dashboard-case-updates',updates,'',u=>
+    buildRow(u.message,(u.site_slug||'Case')+' · '+formatDate(u.created_at),
+     String(u.status||'Update').replaceAll('_',' ')));
+  }
+ }
 }
 
 async function initializeCustomerApp(user) {
