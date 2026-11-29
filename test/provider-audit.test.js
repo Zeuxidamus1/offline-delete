@@ -49,7 +49,7 @@ test('audit UI treats email leads as unverified, preserves authorization boundar
 
 test('additional provider entries are described as research, not available removals',()=>{
  const src=read('build-pages.mjs');
- const pages=JSON.parse(src.match(/const appPages = (\\{.*\\});\\n/)[1]);
+ const pages=JSON.parse(src.match(/const appPages = (\{.*\});\n/)[1]);
  assert.ok(pages['scan-results'].includes('Some websites in this directory are still under research.'));
  assert.ok(pages['scan-results'].includes('Saving a listing does not submit a removal request.'));
  const expansion=read('supabase/seed/provider_review_expansion_20261129.sql');
