@@ -1181,18 +1181,24 @@ async function initializeAdminOperations(user) {
             receipt=window.prompt('Enter the actual submission confirmation or receipt reference (at least 8 characters).');
             if(receipt===null)return;
           }
+          let verification=null;
+          if(select.value==='verified_removed'){
+            verification=window.prompt('Enter the verification evidence or confirmation that the public listing is no longer available (at least 8 characters).');
+            if(verification===null)return;
+          }
           save.disabled=true;
           const {data:result,error}=await supabase.functions.invoke('case-admin',{
-            method:'POST',body:{action:'update_custom_request',custom_id:item.id,status:select.value,submission_reference:receipt}
+            method:'POST',body:{action:'update_custom_request',custom_id:item.id,status:select.value,
+              submission_reference:receipt,verification_reference:verification}
           });
           if(error||!result?.request){
             detail.textContent='Status update failed. Check paid authorization and evidence.';
             save.disabled=false;return;
           }
           detail.textContent=result.request.status.replaceAll('_',' ');
-          if(['submitted','verified_removed'].includes(result.request.status))save.disabled=true;
+          if(result.request.status==='verified_removed')save.disabled=true;
         });
-        if(!caseRow||caseRow.payment_status!=='paid'||revoked||['submitted','verified_removed'].includes(item.status))save.disabled=true;
+        if(!caseRow||caseRow.payment_status!=='paid'||revoked||item.status==='verified_removed')save.disabled=true;
         const controls=document.createElement('div');controls.className='admin-task-controls';
         controls.append(select,save);
         if(url.href)entry.append(heading,url,detail,controls);
