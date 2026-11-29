@@ -66,3 +66,16 @@ test('FAQ differentiates planned coverage and recurring services from active pla
   assert.ok(src.includes('Recurring monitoring and repeat removal requests are planned while a subscription is active'));
   assert.ok(src.includes('Sites under research are not yet supported removal sites'));
 });
+
+test('proposed monthly plans cannot accidentally start the old one-time checkout',()=>{
+ const {pages}=extractBuild();
+ const managed=pages.managed;
+ assert.match(managed,/\$12\.99/);
+ assert.match(managed,/\$19\.99/);
+ assert.ok(managed.includes('id="managed-select-basic"'));
+ assert.ok(managed.includes('Enrollment Coming Soon'));
+ const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
+ assert.ok(js.includes("planButton.disabled=true;"));
+ assert.ok(js.includes("Customer number: '+profile.customer_number"));
+ assert.ok(managed.includes('id="managed-customer-number"'));
+});
