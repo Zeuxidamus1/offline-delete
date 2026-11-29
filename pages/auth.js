@@ -1280,9 +1280,9 @@ async function initializeManagedCases(user) {
       limitation:'Planned Basic coverage. The supported provider list is being verified before enrollment opens. Individual removals depend on each website’s rules and are not guaranteed.'
     },
     plus:{
-      title:'Go beyond standard data removal',
+      title:'Plus',
       price:'$19.99 per month',
-      benefitsHeading:'Everything in Basic, plus',
+      benefitsHeading:'Additional features',
       benefits:[
         'Up to 5 custom website URL requests per month for review and eligible removal',
         'Priority review of removal requests',
@@ -1290,7 +1290,7 @@ async function initializeManagedCases(user) {
         'Detailed monthly reports covering verified findings, submitted requests, confirmed removals and outstanding issues',
         'Priority customer support'
       ],
-      limitation:'Proposed Plus features. The custom URL allowance is for review requests, not guaranteed removals. Priority means earlier review, not a guaranteed deadline. Search engines and individual websites determine eligibility. These services are not active until the associated workflows are tested and launched.'
+      limitation:'Planned features. Custom URLs require review. Removals are not guaranteed.'
     }
   };
   function closePlanDetails(){
