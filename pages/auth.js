@@ -908,7 +908,7 @@ async function initializeManagedCases(user) {
     return;
   }
   const profile=profiles.data;
-  const cases=casesResponse.data||[];
+  const cases=(casesResponse.data||[]).filter(item=>item.status!=='draft'||item.payment_status==='paid');
   const authorizations=authorizationsResponse.data||[];
   const sites=sitesResponse.data||[];
   const tasksResponse=await withTimeout(supabase.from('case_site_tasks').select('case_id,site_slug,status').eq('user_id',user.id));
@@ -1014,7 +1014,7 @@ async function initializeManagedCases(user) {
     }
   }
   const form=document.getElementById('managed-case-form');
-  if(!form)return;
+  if(!form || form.closest('[hidden]'))return;
   const nameField=document.getElementById('managed-signed-name');
   if(profile?.first_name && profile?.last_name){
     nameField.placeholder='Type '+profile.first_name+' '+profile.last_name;
@@ -1072,8 +1072,10 @@ async function initializeAdminOperations(user) {
     if(access)access.hidden=true;
     const root=document.getElementById('admin-dashboard');
     if(root)root.hidden=false;
-    const cases=data.cases||[],tasks=data.tasks||[],people=new Map((data.customers||[]).map(x=>[x.user_id,x])),sourceMap=new Map((data.sites||[]).map(x=>[x.slug,x])),authorizationMap=new Map((data.authorizations||[]).map(x=>[x.id,x])),letterMap=new Map((data.correspondence||[]).map(x=>[x.task_id,x])),channelMap=new Map((data.channels||[]).map(x=>[x.site_slug,x])),followupMap=new Map((data.followups||[]).map(x=>[x.case_id+'|'+x.site_slug,x]));
-    appText('admin-drafts',String(cases.filter(x=>x.status==='draft').length));
+    const cases=(data.cases||[]).filter(item=>item.status!=='draft'||item.payment_status==='paid');
+    const visibleCaseIds=new Set(cases.map(item=>item.id));
+    const tasks=(data.tasks||[]).filter(task=>visibleCaseIds.has(task.case_id));
+    const people=new Map((data.customers||[]).map(x=>[x.user_id,x])),sourceMap=new Map((data.sites||[]).map(x=>[x.slug,x])),authorizationMap=new Map((data.authorizations||[]).map(x=>[x.id,x])),letterMap=new Map((data.correspondence||[]).map(x=>[x.task_id,x])),channelMap=new Map((data.channels||[]).map(x=>[x.site_slug,x])),followupMap=new Map((data.followups||[]).map(x=>[x.case_id+'|'+x.site_slug,x]));
     appText('admin-actives',String(cases.filter(x=>x.status==='active').length));
     appText('admin-queue-count',String(tasks.filter(x=>['research_needed','manual_action','customer_action'].includes(x.status)).length));
     appText('admin-task-total',String(tasks.length));
