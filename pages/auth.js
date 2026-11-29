@@ -242,6 +242,13 @@ async function initializeProfile(user) {
   const form = document.querySelector('#profile-form');
   const feedback = document.querySelector('#status');
   const save = document.querySelector('#save-profile');
+  const onboardingReturn=new URLSearchParams(window.location.search).get('onboarding')==='1';
+  const returnToOnboarding=()=>window.location.assign('./managed.html#enrollment-next');
+  const profileContinue=document.getElementById('profile-continue');
+  if(onboardingReturn&&profileContinue){
+    profileContinue.textContent='Continue Setup';
+    profileContinue.href='./managed.html#enrollment-next';
+  }
   const remove = document.querySelector('#delete-profile');
   if (!form) return;
   const toast = document.querySelector('#profile-toast');
@@ -317,6 +324,10 @@ async function initializeProfile(user) {
       feedback.textContent = '';
       showToast('Information saved');
       supabase.functions.invoke('case-alerts',{method:'POST'}).catch(()=>{});
+      if(onboardingReturn&&payload.consent_to_search){
+        returnToOnboarding();
+        return;
+      }
     } catch (error) {
       feedback.textContent = '';
       showToast(error.message === 'timeout' ? 'Save timed out. Check your connection.' : errorMessage(error), 'error');
