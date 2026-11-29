@@ -13,6 +13,16 @@ const resultMessage=(status:string)=>status==="succeeded"?
  "Your subscription is canceled. Your refund was confirmed by Stripe.":
  status==="submitted"?"Your subscription is canceled. Your refund is processing.":
  "Your subscription is canceled. Your eligible refund needs support review. Email support@privacyducks.com.";
+function scheduleBillingNotices(url:string,service:string){
+ try{
+  if(!url||!service||typeof EdgeRuntime==="undefined")return;
+  EdgeRuntime.waitUntil(fetch(url+"/functions/v1/subscription-billing-notifications",{
+   method:"POST",headers:{Authorization:"Bearer "+service,"Content-Type":"application/json"},
+   body:"{}"
+  }).catch(()=>{}));
+ }catch{/* Never fail a cancellation because email delivery is unavailable. */}
+}
+
 Deno.serve(async request=>{
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
  if(!["GET","POST"].includes(request.method))return reply({error:"Method not allowed"},405);
@@ -29,6 +39,10 @@ Deno.serve(async request=>{
  const {data:{user},error:authErr}=await auth.auth.getUser(token);
  if(authErr||!user||user.is_anonymous)return reply({error:"Sign in required"},401);
  const db=createClient(url,service,{auth:{persistSession:false}});
+ const final=(body:Record<string,unknown>,status=200)=>{
+  if(body.canceled===true)scheduleBillingNotices(url,service);
+  return reply(body,status);
+ };
  const {data:members,error:memberErr}=await db.from("customer_memberships")
   .select("id,user_id,stripe_subscription_id,stripe_customer_id,status")
   .eq("user_id",user.id).order("created_at",{ascending:false});
@@ -87,7 +101,7 @@ Deno.serve(async request=>{
    if(!alreadyCanceled)
     await stripe("subscriptions/"+encodeURIComponent(subId),key,"DELETE",
       new URLSearchParams({invoice_now:"false",prorate:"false"}),"pd-cancel-v1-"+subId);
-   return reply({canceled:true,refund_status:"review_required",
+   return final({canceled:true,refund_status:"review_required",
     message:"Multiple recent payments may qualify for refunds. Your subscription is canceled and all eligible charges are queued for support review."});
   }
   const {data:existing,error:lookupError}=latest?
@@ -114,12 +128,12 @@ Deno.serve(async request=>{
     const {error:refreshError}=await db.from("subscription_refund_requests")
       .update({status:state,updated_at:new Date().toISOString()})
       .eq("stripe_invoice_id",latest.id).eq("user_id",user.id);
-    if(refreshError)return reply({canceled:alreadyCanceled,refund_status:"review_required",
+    if(refreshError)return final({canceled:alreadyCanceled,refund_status:"review_required",
       message:"Billing status needs review. Contact support@privacyducks.com."});
-    return reply({canceled:alreadyCanceled||Boolean(sub.cancel_at_period_end),
+    return final({canceled:alreadyCanceled||Boolean(sub.cancel_at_period_end),
       refund_status:state,message:resultMessage(state)});
    }catch{
-    return reply({canceled:alreadyCanceled,refund_status:"review_required",
+    return final({canceled:alreadyCanceled,refund_status:"review_required",
       message:"Billing status could not be verified. Contact support@privacyducks.com."});
    }
   }
@@ -128,7 +142,7 @@ Deno.serve(async request=>{
     await stripe("subscriptions/"+encodeURIComponent(subId),key,"POST",
      new URLSearchParams({cancel_at_period_end:"true"}),"pd-cancel-at-end-v1-"+subId);
    }
-   return reply({canceled:true,refund_status:latest?"not_eligible":"review_required",
+   return final({canceled:true,refund_status:latest?"not_eligible":"review_required",
     message:latest?
      "Future renewals are canceled. Your last payment is outside the standard refund window. Service normally remains active until the paid period ends.":
      "Future renewals are canceled. We could not verify a paid invoice; contact support@privacyducks.com if a payment was taken."});
@@ -153,7 +167,7 @@ Deno.serve(async request=>{
   const manual=async(message:string)=>{
    await db.from("subscription_refund_requests").update({status:"review_required",updated_at:new Date().toISOString()})
      .eq("stripe_invoice_id",latest.id).eq("user_id",user.id).is("stripe_refund_id",null);
-   return reply({canceled:true,refund_status:"review_required",message});
+   return final({canceled:true,refund_status:"review_required",message});
   };
   if(Deno.env.get("SUBSCRIPTION_AUTO_REFUNDS_ENABLED")!=="true")
    return manual("Your subscription is canceled. Your eligible refund has been recorded for support processing.");
@@ -192,9 +206,9 @@ Deno.serve(async request=>{
     status:state,stripe_refund_id:refund.id,stripe_payment_intent_id:paymentIntent,
     updated_at:new Date().toISOString()
    }).eq("stripe_invoice_id",latest.id).eq("user_id",user.id);
-   if(saveError)return reply({canceled:true,refund_status:"review_required",
+   if(saveError)return final({canceled:true,refund_status:"review_required",
     message:"Stripe accepted a refund response, but confirmation could not be saved. Contact support@privacyducks.com."});
-   return reply({canceled:true,refund_status:state,message:resultMessage(state)});
+   return final({canceled:true,refund_status:state,message:resultMessage(state)});
   }catch{
    return manual("Your subscription is canceled. Your guaranteed refund requires support review at support@privacyducks.com.");
   }
