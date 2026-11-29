@@ -89,9 +89,11 @@ async function runScheduledScan(db:any,settings:any,sites:Site[],key:string) {
  if(scanError||!scan)return "scan_create_failed";
  try{
   const {data:previous,error:previousError}=await db.from("privacy_findings")
-    .select("source_name,listing_url").eq("user_id",uid);
+    .select("id,source_name,listing_url,match_status,match_evidence").eq("user_id",uid);
   if(previousError)throw new Error("prior lookup failed");
   const known=new Set((previous||[]).map((x:{source_name:string;listing_url:string})=>x.source_name+"|"+x.listing_url));
+  const oldByLink=new Map((previous||[]).map((x:{id:string;source_name:string;listing_url:string;match_status:string;match_evidence:string})=>[x.source_name+"|"+x.listing_url,x]));
+  const revalidated:{id:string;match_evidence:string}[]=[];
   const {data:removed}=await db.from("privacy_removals").select("finding_id").eq("user_id",uid).eq("status","verified_removed");
   const removedIds=new Set((removed||[]).map((x:{finding_id:string})=>x.finding_id));
   const {data:oldRemoved}=await db.from("privacy_findings").select("id,source_name,listing_url").eq("user_id",uid);
@@ -113,6 +115,9 @@ async function runScheduledScan(db:any,settings:any,sites:Site[],key:string) {
     if(known.has(k)){
       const priorId=removedUrls.get(k);
       if(priorId)resurfacedIds.add(String(priorId));
+      const priorFinding=oldByLink.get(k);
+      if(priorFinding?.match_status==="possible" && priorFinding.match_evidence==="legacy_unverified")
+        revalidated.push({id:priorFinding.id,match_evidence:candidate.match_evidence});
       continue;
     }
     known.add(k);found++;
@@ -122,6 +127,13 @@ async function runScheduledScan(db:any,settings:any,sites:Site[],key:string) {
   }
   for(const site of sites)if(site.search_mode==="manual_only")checks.push({
     user_id:uid,scan_id:scan.id,site_slug:site.slug,status:"manual_required",findings_count:0});
+  for(const candidate of revalidated){
+    const {error:upgradeError}=await db.from("privacy_findings")
+      .update({match_evidence:candidate.match_evidence}).eq("user_id",uid)
+      .eq("id",candidate.id).eq("match_status","possible")
+      .eq("match_evidence","legacy_unverified");
+    if(upgradeError)throw new Error("Unable to revalidate older candidate");
+  }
   if(findings.length){
     const {data:added,error:writeError}=await db.from("privacy_findings")
       .upsert(findings,{onConflict:"user_id,source_name,listing_url",ignoreDuplicates:true})
