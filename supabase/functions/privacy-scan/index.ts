@@ -76,7 +76,7 @@ Deno.serve(async request=>{
  if(!profile.consent_to_search)return json({error:"Authorize searches in My Profile"},403);
  const since=new Date(Date.now()-86400000).toISOString();
  const {data:recent,error:recentError}=await db.from("privacy_scans").select("id")
-  .eq("user_id",user.id).gte("started_at",since).limit(1);
+  .eq("user_id",user.id).gte("started_at",since).eq("match_version",2).limit(1);
  if(recentError)return json({error:"Unable to check rate limit"},500);
  if(recent?.length)return json({error:"One scan every 24 hours is allowed during free testing"},429);
  const {data:sites,error:sitesError}=await db.from("supported_sites")
@@ -86,7 +86,7 @@ Deno.serve(async request=>{
  if(!indexed.length)return json({error:"No indexed search sources available"},503);
  if(!await reserveBudget(db,indexed.length))return json({error:"Free monthly search allowance reached"},429);
  const {data:scan,error:scanError}=await db.from("privacy_scans")
-  .insert({user_id:user.id,status:"running"}).select("id").single();
+  .insert({user_id:user.id,status:"running",match_version:2}).select("id").single();
  if(scanError||!scan)return json({error:"Could not create scan"},500);
  try{
    const {data:previous,error:previousError}=await db.from("privacy_findings")
