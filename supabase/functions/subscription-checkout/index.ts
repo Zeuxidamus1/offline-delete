@@ -11,6 +11,10 @@ const config=()=>{
  return {secret,webhook,basic,plus,testKey,ready:Boolean(
   Deno.env.get("SUBSCRIPTION_CHECKOUT_ENABLED")==="true"&&
   Deno.env.get("SUBSCRIPTION_FULFILLMENT_APPROVED")==="true"&&
+  Deno.env.get("SUBSCRIPTION_FULFILLMENT_ENABLED")==="true"&&
+  Deno.env.get("SUBSCRIPTION_CUSTOM_REVIEWS_ENABLED")==="true"&&
+  Deno.env.get("SUBSCRIPTION_MONITORING_ENABLED")==="true"&&
+  Deno.env.get("SUBSCRIPTION_CASE_CREATION_ENABLED")==="true"&&
   Deno.env.get("SUBSCRIPTION_CANCELLATION_ENABLED")==="true"&&
   Deno.env.get("SUBSCRIPTION_AUTO_REFUNDS_ENABLED")==="true"&&
   secret&&webhook&&basic.startsWith("price_")&&plus.startsWith("price_")&&
@@ -25,12 +29,25 @@ async function stripe(path:string,secret:string,body?:URLSearchParams,idem?:stri
  if(!res.ok)throw new Error("Stripe unavailable");
  return await res.json();
 }
+
+async function hasApprovedProviders(url:string|undefined,service:string|undefined) {
+ if(!url||!service)return false;
+ try{
+  const db=createClient(url,service,{auth:{persistSession:false}});
+  const {count,error}=await db.from("supported_sites")
+   .select("slug",{count:"exact",head:true}).eq("integration_status","verified").eq("terms_reviewed",true);
+  return !error && typeof count==="number" && count>0;
+ }catch{return false;}
+}
+
 Deno.serve(async request=>{
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
  if(!["GET","POST"].includes(request.method))return json({error:"Method not allowed"},405);
  const cfg=config();
- if(request.method==="GET")return json({ready:cfg.ready,mode:"subscription",plans:{"basic_monthly":1299,"plus_monthly":1999}});
+ if(request.method==="GET")return json({ready:cfg.ready && await hasApprovedProviders(Deno.env.get("SUPABASE_URL"),Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")),mode:"subscription",plans:{"basic_monthly":1299,"plus_monthly":1999}});
  if(!cfg.ready)return json({error:"Subscription enrollment is not open yet."},503);
+ if(!await hasApprovedProviders(Deno.env.get("SUPABASE_URL"),Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")))
+  return json({error:"Verified provider coverage is not open yet."},503);
  const token=request.headers.get("authorization")?.replace(/^Bearer\s+/i,"");
  if(!token)return json({error:"Sign in required"},401);
  const url=Deno.env.get("SUPABASE_URL"),anon=Deno.env.get("SUPABASE_ANON_KEY"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
