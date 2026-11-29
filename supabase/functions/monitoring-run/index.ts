@@ -1,4 +1,5 @@
 import { createClient } from "npm:@supabase/supabase-js@2.119.2";
+import { matchIndexedCandidate } from "../_shared/candidate-match.js";
 const cors={
  "Access-Control-Allow-Origin":"https://privacyducks.com",
  "Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info",
@@ -35,42 +36,25 @@ async function discover(site:Site,profile:Profile,key:string){
  ].filter(Boolean).join(" ");
  const controller=new AbortController();
  const timeout=setTimeout(()=>controller.abort(),14000);
- try {
+ try{
   const response=await fetch("https://api.tavily.com/search",{
-    method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},
-    body:JSON.stringify({query,search_depth:"basic",max_results:5,
-      include_domains:[site.domain],include_answer:false,include_raw_content:false}),
-    signal:controller.signal
+   method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+key},
+   body:JSON.stringify({query,search_depth:"basic",max_results:5,
+     include_domains:[site.domain],include_answer:false,include_raw_content:false}),
+   signal:controller.signal
   });
   if(!response.ok)throw new Error("Search provider response: "+response.status);
   const body=await response.json();
   if(!Array.isArray(body.results))throw new Error("Invalid provider result");
-  const urls=new Set<string>();
+  const urls=new Map<string,{url:string;match_evidence:string}>();
   for(const result of body.results){
-    if(typeof result.url!=="string")continue;
-    let u:URL;
-    try{u=new URL(result.url)}catch{continue;}
-    const host=u.hostname.toLowerCase();
-    if(u.protocol!=="https:"||!(host===site.domain||host==="www."+site.domain))continue;
-    const path=u.pathname.toLowerCase();
-    if(path==="/"||path.startsWith("/checkout")||path.startsWith("/optout")||
-       path.startsWith("/opt-out")||path.startsWith("/removal")||
-       path.startsWith("/search")||path.startsWith("/suppression"))continue;
-    if(site.slug==="whitepages"){
-      const segments=u.pathname.split("/").filter(Boolean);
-      if(segments.length!==4||segments[0].toLowerCase()!=="name"||
-        !/^[a-z0-9]{6,40}$/i.test(segments[3]))continue;
-    }
-    const snippet=[result.title,result.content,u.pathname].filter(x=>typeof x==="string").join(" ").toLowerCase();
-    if(!snippet.includes(profile.first_name.toLowerCase())||
-       !snippet.includes(profile.last_name.toLowerCase()))continue;
-    u.hash="";
-    urls.add(u.href);
+   const match=matchIndexedCandidate(result,profile,site);
+   if(match)urls.set(match.url,match);
   }
-  return {site,urls:[...urls],status:"indexed_checked" as const};
- } catch {
-  return {site,urls:[] as string[],status:"unable_to_check" as const};
- } finally{clearTimeout(timeout)}
+  return {site,urls:[...urls.values()],status:"indexed_checked" as const};
+ }catch{
+  return {site,urls:[] as {url:string;match_evidence:string}[],status:"unable_to_check" as const};
+ }finally{clearTimeout(timeout)}
 }
 async function verifyJobToken(db:any,provided:string|null) {
  if(!provided || provided.length<64 || provided.length>256)return false;
@@ -118,12 +102,13 @@ async function runScheduledScan(db:any,settings:any,sites:Site[],key:string) {
   for(let i=0;i<indexed.length;i+=3){
     results.push(...await Promise.all(indexed.slice(i,i+3).map(site=>discover(site,profile as Profile,key))));
   }
-  const findings:{user_id:string;scan_id:string;source_name:string;listing_url:string;match_status:string}[]=[];
+  const findings:{user_id:string;scan_id:string;source_name:string;listing_url:string;match_status:string;match_evidence:string}[]=[];
   const checks:{user_id:string;scan_id:string;site_slug:string;status:string;findings_count:number}[]=[];
   const resurfacedIds=new Set<string>();
   for(const result of results){
    let found=0;
-   for(const href of result.urls){
+   for(const candidate of result.urls){
+    const href=candidate.url;
     const k=result.site.name+"|"+href;
     if(known.has(k)){
       const priorId=removedUrls.get(k);
@@ -131,7 +116,7 @@ async function runScheduledScan(db:any,settings:any,sites:Site[],key:string) {
       continue;
     }
     known.add(k);found++;
-    findings.push({user_id:uid,scan_id:scan.id,source_name:result.site.name,listing_url:href,match_status:"possible"});
+    findings.push({user_id:uid,scan_id:scan.id,source_name:result.site.name,listing_url:href,match_status:"possible",match_evidence:candidate.match_evidence});
    }
    checks.push({user_id:uid,scan_id:scan.id,site_slug:result.site.slug,status:result.status,findings_count:found});
   }
