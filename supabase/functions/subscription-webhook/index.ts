@@ -23,6 +23,17 @@ async function stripeGet(path:string,secret:string){
  if(!response.ok)throw new Error("Stripe lookup failed");
  return response.json();
 }
+// Email delivery runs asynchronously. A delivery outage must never roll back a Stripe event.
+function scheduleBillingNotices(url:string,service:string){
+ try{
+  if(!url||!service||typeof EdgeRuntime==="undefined")return;
+  EdgeRuntime.waitUntil(fetch(url+"/functions/v1/subscription-billing-notifications",{
+   method:"POST",headers:{Authorization:"Bearer "+service,"Content-Type":"application/json"},
+   body:"{}"
+  }).catch(()=>{}));
+ }catch{/* Billing reconciliation is the source of truth, not email delivery. */}
+}
+
 Deno.serve(async request=>{
  if(request.method!=="POST")return respond({error:"Method not allowed"},405);
  const signing=Deno.env.get("STRIPE_SUBSCRIPTION_WEBHOOK_SECRET");
@@ -77,6 +88,7 @@ Deno.serve(async request=>{
     .insert({stripe_event_id:event.id,event_type:event.type,subscription_id:subId});
    if(receiptError&&receiptError.code!=="23505")
     return respond({error:"Could not record refund event"},503);
+   scheduleBillingNotices(url,service);
    return respond({received:true,refund_status:state});
   }catch{return respond({error:"Refund reconciliation temporarily unavailable"},503);}
  }
@@ -166,6 +178,7 @@ Deno.serve(async request=>{
    if(receiptError.code==="23505")return respond({received:true,duplicate:true});
    return respond({error:"Could not record billing event"},503);
   }
+  scheduleBillingNotices(url,service);
   return respond({received:true});
  }catch{return respond({error:"Billing reconciliation temporarily unavailable"},503);}
 });
