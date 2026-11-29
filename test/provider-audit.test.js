@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
+
+test('admin-only submission channel audit is separated from public customer pages',()=>{
+ const src=read('build-pages.mjs');
+ const match=src.match(/const appPages = (\{.*\});\n/);
+ assert.ok(match,'page registry missing');
+ const pages=JSON.parse(match[1]);
+ for(const id of ['admin-submission-audit','audit-email-approved','audit-email-rejected',
+   'audit-email-leads','audit-agent-policy','audit-results','audit-filter']){
+   assert.ok(pages.admin.includes('id="'+id+'"'),id);
+   for(const p of ['managed','dashboard','scan-results']){
+     assert.ok(!pages[p].includes('id="'+id+'"'),p+':'+id);
+   }
+ }
+});
+test('server enforces admin auth and direct evidence for accepted email routes',()=>{
+ const api=read('supabase/functions/case-admin/index.ts');
+ assert.ok(api.indexOf('Administrator access required')<api.indexOf('if(body.action==="list_submission_audit")'));
+ assert.ok(api.includes('from("provider_submission_audit")'));
+ assert.ok(api.includes('action==="save_submission_audit"'));
+ assert.ok(api.includes('An accepted email route requires direct provider evidence'));
+ assert.ok(api.includes('A provider email rejection must have direct provider evidence'));
+ assert.ok(api.includes('managed_22'));
+ const block=api.slice(api.indexOf('if(body.action==="save_submission_audit")'),
+   api.indexOf('if(body.action==="list_provider_research")'));
+ assert.ok(block.includes('email_submission_status'));
+ assert.ok(block.includes('authorized_agent_status'));
+ assert.ok(!block.includes('automated_delivery_approved:true'));
+ assert.ok(!block.includes('removal_dispatch'));
+});
+test('audit UI treats email leads as unverified, preserves authorization boundaries',()=>{
+ const js=read('pages/auth.js');
+ assert.ok(js.includes("action:'list_submission_audit'"));
+ assert.ok(js.includes("action:'save_submission_audit'"));
+ assert.ok(js.includes("Possible email route, unverified"));
+ assert.ok(js.includes("Customer coverage and automatic submission remain unchanged."));
+ assert.ok(js.includes("if(other!==details)other.open=false"));
+ assert.ok(!js.includes("Send automatic email request"));
+});
