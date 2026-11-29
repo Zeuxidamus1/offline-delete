@@ -120,3 +120,21 @@ test('home has one graphic in the hero, detailed service steps below, and no top
  assert.ok(!nav.includes('How It Works'));
  assert.ok(home.includes('Open dashboard'));
 });
+
+test('public domain root displays homepage and an in-page sign in and signup card',()=>{
+ const build=read('build-pages.mjs');
+ const client=read('pages/auth.js');
+ assert.ok(build.includes("'index.html': page('home'"));
+ assert.ok(build.includes("'signin.html': accountPage('signin'"));
+ assert.ok(build.includes('home-auth-card'));
+ assert.ok(build.includes('home-signin-tab'));
+ assert.ok(build.includes('home-signup-tab'));
+ assert.ok(build.includes('home-auth-submit'));
+ assert.ok(build.includes('privacy-process-list'));
+ assert.ok(client.includes("page === 'home' && !user"));
+ assert.ok(client.includes("page === 'home' && homeAuthMode === 'signup'"));
+ assert.ok(client.includes("auth.signInWithPassword(credentials)"));
+ assert.ok(client.includes("auth.signUp({ ...credentials"));
+ assert.ok(client.includes("go(dashboard)"));
+ assert.ok(client.includes("document.querySelectorAll('[data-auth-only]')"));
+});
