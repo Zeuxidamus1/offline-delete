@@ -103,7 +103,8 @@ function scene(){
   if(path==='/v1/checkout/sessions'&&method==='POST'){
    checkoutPosts++;
    const form=new URLSearchParams(init.body);
-   assert.equal(form.get('line_items[0][price]'),'price_basic_test');
+   assert.equal(form.get('line_items[0][price]'),
+    data.customer_plan_selections[0].plan_code==='plus_monthly'?'price_plus_test':'price_basic_test');
    assert.equal(form.get('line_items[0][quantity]'),'1');
    assert.equal(form.get('mode'),'subscription');
    const session={id:'cs_test'+checkoutPosts,status:'open',
@@ -264,4 +265,91 @@ test('signed Stripe webhook activates only paid subscriptions; replay is ignored
  assert.equal(ctx.data.customer_memberships.length,1);
  const invalid=await call(handler,'POST',event,{'stripe-signature':'t='+timestamp+',v1=bad'});
  assert.equal(invalid.status,400);
+});
+
+test('Plus test checkout uses the authorized $19.99 monthly price',async()=>{
+ const ctx=scene();
+ ctx.data.customer_plan_selections[0].plan_code='plus_monthly';
+ const handler=await loadEdge('subscription-checkout',ctx);
+ const result=await call(handler,'POST',{});
+ assert.equal(result.status,200);
+ assert.equal(ctx.checkoutPosts,1);
+ assert.ok(ctx.requests.some(r=>r.method==='POST'&&r.path==='/v1/checkout/sessions'&&
+  new URLSearchParams(r.body).get('line_items[0][price]')==='price_plus_test'));
+});
+
+test('renewal within three days gets a full test refund',async()=>{
+ const ctx=scene();
+ ctx.invoice.billing_reason='subscription_cycle';
+ ctx.invoice.status_transitions.paid_at=Math.floor(Date.now()/1000)-3*DAY;
+ ctx.data.customer_memberships.push({id:'member_test',user_id:USER,status:'active',
+  stripe_subscription_id:'sub_test',stripe_customer_id:'cus_test',created_at:new Date().toISOString()});
+ const handler=await loadEdge('subscription-cancel',ctx);
+ const response=await call(handler,'POST',{});
+ assert.equal(response.status,200);
+ assert.equal(response.body.refund_status,'succeeded');
+ assert.equal(ctx.refundPosts,1);
+ assert.equal(ctx.subDeletes,1);
+});
+
+test('an initial payment more than 30 days ago is not automatically refunded',async()=>{
+ const ctx=scene();
+ ctx.invoice.status_transitions.paid_at=Math.floor(Date.now()/1000)-31*DAY;
+ ctx.data.customer_memberships.push({id:'member_test',user_id:USER,status:'active',
+  stripe_subscription_id:'sub_test',stripe_customer_id:'cus_test',created_at:new Date().toISOString()});
+ const handler=await loadEdge('subscription-cancel',ctx);
+ const response=await call(handler,'POST',{});
+ assert.equal(response.status,200);
+ assert.equal(response.body.refund_status,'not_eligible');
+ assert.equal(ctx.refundPosts,0);
+ assert.equal(ctx.subDeletes,0);
+ assert.equal(ctx.stripeSub.cancel_at_period_end,true);
+});
+
+test('invalid account session never reaches Stripe cancellation',async()=>{
+ const ctx=scene();
+ const handler=await loadEdge('subscription-cancel',ctx);
+ const response=await call(handler,'POST',{}, {authorization:'Bearer invalid'});
+ assert.equal(response.status,401);
+ assert.equal(ctx.subDeletes,0);
+ assert.equal(ctx.refundPosts,0);
+});
+
+test('failed initial payment webhook does not activate a membership',async()=>{
+ const ctx=scene();
+ ctx.invoice.status='open';
+ ctx.invoice.paid=false;
+ ctx.data.subscription_checkout_attempts.push({user_id:USER,plan_code:'basic_monthly',
+  stripe_session_id:'cs_test_completed',stripe_customer_id:'cus_test'});
+ ctx.sessions.set('cs_test_completed',{id:'cs_test_completed',mode:'subscription',status:'complete',
+  subscription:'sub_test',client_reference_id:USER,
+  metadata:{user_id:USER,plan_code:'basic_monthly'}});
+ const handler=await loadEdge('subscription-webhook',ctx);
+ const event=JSON.stringify({id:'evt_test_unpaid',type:'checkout.session.completed',
+  data:{object:{object:'checkout.session',mode:'subscription',
+   subscription:'sub_test',id:'cs_test_completed'}}});
+ const t=Math.floor(Date.now()/1000);
+ const sig=createHmac('sha256',env.STRIPE_SUBSCRIPTION_WEBHOOK_SECRET)
+  .update(t+'.'+event).digest('hex');
+ const result=await call(handler,'POST',event,{'stripe-signature':'t='+t+',v1='+sig});
+ assert.equal(result.status,200);
+ assert.equal(ctx.data.customer_memberships[0]?.status,'incomplete');
+});
+
+test('signed refund updates reconcile processing to confirmed without new refund charges',async()=>{
+ const ctx=scene();
+ ctx.data.subscription_refund_requests.push({id:'refund_row',user_id:USER,
+  stripe_invoice_id:'in_test',stripe_subscription_id:'sub_test',
+  stripe_refund_id:'re_test',status:'submitted'});
+ const handler=await loadEdge('subscription-webhook',ctx);
+ const event=JSON.stringify({id:'evt_test_refund',type:'refund.updated',
+  data:{object:{object:'refund',id:'re_test'}}});
+ const t=Math.floor(Date.now()/1000);
+ const sig=createHmac('sha256',env.STRIPE_SUBSCRIPTION_WEBHOOK_SECRET)
+  .update(t+'.'+event).digest('hex');
+ const result=await call(handler,'POST',event,{'stripe-signature':'t='+t+',v1='+sig});
+ assert.equal(result.status,200);
+ assert.equal(result.body.refund_status,'succeeded');
+ assert.equal(ctx.data.subscription_refund_requests[0].status,'succeeded');
+ assert.equal(ctx.refundPosts,0);
 });
