@@ -117,7 +117,7 @@ test('side-by-side Basic and Plus comparison displays all inclusions and exclusi
   'Priority customer support'
  ]) assert.ok(managed.includes(feature),feature);
  assert.ok(managed.includes('Enrollment not open yet'));
- assert.ok(managed.includes('Coverage and premium features are planned.'));
+ assert.ok(!managed.includes('Coverage and premium features are planned.'));
  assert.ok(!managed.includes('checkout.stripe.com'));
  assert.ok(managed.includes('id="managed-customer-number"'));
 
