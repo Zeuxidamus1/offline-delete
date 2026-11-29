@@ -1337,9 +1337,10 @@ async function initializeAdminOperations(user) {
     const search=document.getElementById('provider-search');
     const category=document.getElementById('provider-category');
     const filterStatus=document.getElementById('provider-status');
+    const channelFilter=document.getElementById('provider-channel');
     const wave=document.getElementById('provider-wave');
     const more=document.getElementById('admin-provider-more');
-    if(!root||!feedback||!search||!category||!filterStatus||!wave||!more)return;
+    if(!root||!feedback||!search||!category||!filterStatus||!channelFilter||!wave||!more)return;
     const {data,error}=await withTimeout(supabase.functions.invoke('case-admin',{
       method:'POST',body:{action:'list_provider_research'}
     }),20000).catch(()=>({data:null,error:true}));
@@ -1348,6 +1349,7 @@ async function initializeAdminOperations(user) {
     }
     const items=data.items;
     const people=items.filter(x=>x.source_category==='People Search Site');
+    const researchStage=item=>item.channel?.channel_state||'unresearched';
     appText('admin-provider-total',String(people.length));
     for(const priority of [1,2,3,9]){
       appText('provider-wave-'+priority,String(items.filter(x=>Number(x.priority_wave)===priority).length));
@@ -1360,12 +1362,14 @@ async function initializeAdminOperations(user) {
         (!term||(item.provider_name+' '+item.canonical_hostname).toLowerCase().includes(term))&&
         (!category.value||item.source_category===category.value)&&
         (!wave.value||Number(item.priority_wave)===Number(wave.value))&&
+        (!channelFilter.value||researchStage(item)===channelFilter.value)&&
         (!filterStatus.value||item.review_status===filterStatus.value)
       );
       const reviewedPeople=people.filter(x=>x.review_status!=='pending_review').length;
-      feedback.textContent=matches.length+' entries shown · '+reviewedPeople+' of '+people.length+
-        ' people-search entries reviewed · '+new Set(people.map(x=>x.canonical_hostname)).size+
-        ' unique people-search domains. Not added to scans.';
+      const researchedPeople=people.filter(x=>researchStage(x)!=='unresearched').length;
+      feedback.textContent=matches.length+' entries shown · '+researchedPeople+' of '+people.length+
+        ' people-search removal routes researched · '+reviewedPeople+' administratively reviewed. '+
+        'Not added to scans.';
       root.replaceChildren();
       for(const item of matches.slice(0,pageSize)){
         const card=document.createElement('div');card.className='provider-research-entry';
@@ -1380,6 +1384,19 @@ async function initializeAdminOperations(user) {
           const duplicate=document.createElement('small');duplicate.textContent='Same domain as source #'+item.duplicate_of_source_row;
           top.append(duplicate);
         }
+        const channel=item.channel||null;
+        const stateTag=document.createElement('span');
+        stateTag.className='app-pill';
+        const stateLabels={
+          unresearched:'Research needed',
+          official_route_documented:'Provider route documented',
+          government_reference:'Government reference',
+          secondary_lead:'Independent source · check manually',
+          manual_verification_needed:'Manual verification',
+          not_applicable:'Not applicable'
+        };
+        stateTag.textContent=stateLabels[researchStage(item)]||'Research needed';
+        top.append(stateTag);
         const link=document.createElement('a');
         link.textContent=item.canonical_hostname;
         link.rel='noopener noreferrer';link.target='_blank';
@@ -1417,12 +1434,39 @@ async function initializeAdminOperations(user) {
           button.disabled=false;message.textContent='Review saved.';
           feedback.textContent=items.filter(x=>x.review_status!=='pending_review').length+' of '+items.length+' reviewed.';
         });
-        card.append(top,link,selector,note,button,message);
+        card.append(top,link);
+        if(channel){
+          const references=document.createElement('div');references.className='provider-research-references';
+          const addReference=(urlText,label)=>{
+            try{
+              const u=new URL(urlText);
+              if(u.protocol!=='https:')return;
+              const a=document.createElement('a');
+              a.href=u.href;a.textContent=label;a.rel='noopener noreferrer';a.target='_blank';
+              references.append(a);
+            }catch{}
+          };
+          addReference(channel.optout_candidate_url,'Opt-out route');
+          addReference(channel.evidence_url,'Evidence source');
+          if(references.childNodes.length)card.append(references);
+          if(channel.customer_verification){
+            const action=document.createElement('small');
+            action.textContent='Requirements: '+channel.customer_verification;
+            card.append(action);
+          }
+          if(channel.research_notes){
+            const details=document.createElement('details');
+            const summary=document.createElement('summary');summary.textContent='Research notes';
+            const body=document.createElement('p');body.textContent=channel.research_notes;
+            details.append(summary,body);card.append(details);
+          }
+        }
+        card.append(selector,note,button,message);
         root.append(card);
       }
       more.hidden=matches.length<=pageSize;
     };
-    for(const control of [search,category,wave,filterStatus]){
+    for(const control of [search,category,wave,channelFilter,filterStatus]){
       control.addEventListener(control===search?'input':'change',()=>{
         pageSize=30;renderRows();
       });
