@@ -36,17 +36,22 @@ test('proposed prices do not act as payment buttons or active site coverage clai
   assert.ok(!pricing.includes('<button'));
 });
 
-test('customer dashboard puts managed cases first and makes scanning optional',()=>{
-  const {src,pages}=extractBuild();
-  const dash=pages.dashboard;
-  assert.ok(dash.indexOf('My Information') < dash.indexOf('My Cases'));
-  assert.ok(dash.includes('id="dashboard-profile-status"'));
-  assert.ok(dash.includes('id="dashboard-cases-list"'));
-  assert.ok(!dash.includes('id="legacy-self-service"'));
-  assert.ok(!dash.includes('id="start-scan"'));
-  assert.ok(src.includes('<a href="./managed.html">My Cases</a>'));
-  assert.ok(src.indexOf('<a href="./managed.html">My Cases</a>') <
-    src.indexOf('<a href="./scan-results.html">Optional Scan Results</a>'));
+test('customer dashboard has one action and removes redundant paid-case cards',()=>{
+ const {src,pages}=extractBuild();
+ const dash=pages.dashboard;
+ for(const id of ['dashboard-next-step-panel','dashboard-progress-heading','dashboard-summary-heading',
+  'dashboard-summary-action','dashboard-cases-list','dashboard-case-panel']){
+  assert.ok(dash.includes('id="'+id+'"'),id);
+ }
+ assert.ok(!dash.includes('Paid Cases'));
+ assert.ok(!dash.includes('dashboard-cases-count'));
+ assert.ok(!dash.includes('dashboard-profile-status'));
+ assert.ok(!dash.includes('dashboard-profile-detail'));
+ assert.ok(!dash.includes('dashboard-profile-link'));
+ assert.ok(!dash.includes('id="start-scan"'));
+ assert.ok(src.includes('<a href="./managed.html">My Cases</a>'));
+ assert.ok(src.indexOf('<a href="./managed.html">My Cases</a>') <
+   src.indexOf('<a href="./scan-results.html">Optional Scan Results</a>'));
 });
 
 test('new orders stay closed while existing paid customers retain case tools',()=>{
@@ -82,18 +87,23 @@ test('proposed monthly plans cannot accidentally start the old one-time checkout
  assert.ok(managed.includes('id="managed-customer-number"'));
 });
 
-test('dashboard shows one contextual onboarding step without inventing case progress',()=>{
-  const {pages}=extractBuild();
-  const dashboard=pages.dashboard;
-  assert.ok(dashboard.includes('id="dashboard-next-step-panel"'));
-  assert.ok(dashboard.includes('id="dashboard-next-step-detail"'));
-  assert.ok(dashboard.includes('id="dashboard-next-step-link"'));
-  assert.ok(dashboard.includes('id="dashboard-customer-number"'));
-  const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
-  assert.ok(js.includes("appText('dashboard-customer-number'"));
-  assert.ok(js.includes("const nextAction=!complete"));
-  assert.ok(js.includes("New subscriptions are not open yet."));
-  assert.ok(js.includes("paid.length"));
+test('dashboard renders verified progress, account summary, and real cases only',()=>{
+ const {pages}=extractBuild();
+ const dash=pages.dashboard;
+ for(const id of ['dashboard-next-step-panel','dashboard-next-step-heading','dashboard-next-step-detail',
+  'dashboard-next-step-link','dashboard-customer-number','dashboard-progress-count',
+  'dashboard-step-authorization-status','dashboard-summary-subscription','dashboard-summary-case',
+  'dashboard-case-panel','dashboard-updates-panel']){
+  assert.ok(dash.includes('id="'+id+'"'),id);
+ }
+ const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
+ assert.ok(js.includes("appText('dashboard-customer-number'"));
+ assert.ok(js.includes("const nextAction=!complete"));
+ assert.ok(js.includes("const activeMembership=memberships.find"));
+ assert.ok(js.includes("activeAuthorization"));
+ assert.ok(js.includes("casePanel.hidden=!paid.length"));
+ assert.ok(js.includes("const updates=(updatesRes.data||[]).filter"));
+ assert.ok(!dash.includes('Paid Cases'));
 });
 
 test('enrollment roadmap displays verified progress and never creates a case from plan clicks',()=>{
