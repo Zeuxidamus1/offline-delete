@@ -13,8 +13,35 @@ Deno.serve(async req=>{
  const db=createClient(url,service,{auth:{persistSession:false}});
  const {data:admin,error:adminErr}=await db.from("case_administrators").select("user_id").eq("user_id",user.id).maybeSingle();
  if(adminErr||!admin)return response({error:"Administrator access required"},403);
- let body:{action?:string;task_id?:string;status?:string;note?:string;delivery_reference?:string;reminder_id?:string;custom_id?:string;submission_reference?:string;verification_reference?:string;custom_followup_id?:string};
+ let body:{action?:string;task_id?:string;status?:string;note?:string;delivery_reference?:string;reminder_id?:string;custom_id?:string;submission_reference?:string;verification_reference?:string;custom_followup_id?:string;provider_row?:number;provider_review_status?:string};
  try{body=await req.json()}catch{return response({error:"Invalid request"},400)}
+ if(body.action==="list_provider_research"){
+   const {data,error}=await db.from("provider_research_catalog")
+     .select("source_row,provider_name,website_url,canonical_hostname,source_category,source_regions,review_status,review_notes,reviewed_at")
+     .order("source_row",{ascending:true}).limit(500);
+   if(error)return response({error:"Could not load research catalog"},500);
+   return response({items:data||[]});
+ }
+ if(body.action==="review_provider_research"){
+   const statuses=["pending_review","website_verified","removal_channel_verified","inaccessible","not_applicable"];
+   const row=Number(body.provider_row);
+   const status=String(body.provider_review_status||"");
+   const note=String(body.note||"").trim();
+   if(!Number.isSafeInteger(row)||row<1||row>10000||!statuses.includes(status)||note.length>1200)
+     return response({error:"Invalid research review"},400);
+   if(status!=="pending_review"&&note.length<12)
+     return response({error:"Record actual verification evidence or reason (12+ characters)"},400);
+   const {data:found}=await db.from("provider_research_catalog").select("source_row")
+     .eq("source_row",row).maybeSingle();
+   if(!found)return response({error:"Catalog entry not found"},404);
+   const {data:updated,error}=await db.from("provider_research_catalog")
+     .update({review_status:status,review_notes:note||null,reviewed_by:user.id,
+       reviewed_at:status==="pending_review"?null:new Date().toISOString(),
+       updated_at:new Date().toISOString()}).eq("source_row",row)
+     .select("source_row,review_status,review_notes,reviewed_at").single();
+   if(error||!updated)return response({error:"Review could not be saved"},500);
+   return response({item:updated});
+ }
  if(body.action==="list"){
    const {data:cases,error:caseError}=await db.from("removal_cases")
       .select("id,user_id,authorization_id,status,price_cents,payment_status,created_at,updated_at").order("created_at",{ascending:false}).limit(100);
