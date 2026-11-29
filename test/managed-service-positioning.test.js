@@ -39,10 +39,11 @@ test('proposed prices do not act as payment buttons or active site coverage clai
 test('customer dashboard puts managed cases first and makes scanning optional',()=>{
   const {src,pages}=extractBuild();
   const dash=pages.dashboard;
-  assert.ok(dash.indexOf('Your Managed Removal Service') < dash.indexOf('Optional beta tools'));
-  assert.match(dash,/You do not need to search websites yourself/);
-  assert.ok(dash.includes('id="legacy-self-service"'));
-  assert.ok(dash.includes('id="start-scan"'));
+  assert.ok(dash.indexOf('My Information') < dash.indexOf('My Cases'));
+  assert.ok(dash.includes('id="dashboard-profile-status"'));
+  assert.ok(dash.includes('id="dashboard-cases-list"'));
+  assert.ok(!dash.includes('id="legacy-self-service"'));
+  assert.ok(!dash.includes('id="start-scan"'));
   assert.ok(src.includes('<a href="./managed.html">My Cases</a>'));
   assert.ok(src.indexOf('<a href="./managed.html">My Cases</a>') <
     src.indexOf('<a href="./scan-results.html">Optional Scan Results</a>'));
@@ -51,7 +52,8 @@ test('customer dashboard puts managed cases first and makes scanning optional',(
 test('new orders stay closed while existing paid customers retain case tools',()=>{
   const {pages}=extractBuild();
   assert.ok(pages.managed.includes('id="managed-service-intro"'));
-  assert.ok(pages.managed.includes('Checkout is not open for new orders.'));
+  assert.ok(pages.managed.includes('id="managed-intake" hidden'));
+  assert.ok(pages.managed.includes('id="managed-select-basic"'));
   assert.ok(pages.managed.includes('id="managed-case-form"'));
   assert.ok(pages.managed.includes('id="managed-custom-removals" hidden'));
   const client=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
