@@ -1344,6 +1344,9 @@ async function initializeManagedCases(user) {
       .select('plan_code').eq('user_id',user.id).maybeSingle());
     if(error)throw error;
     showSelectedPlan(data?.plan_code||null);
+    if(data?.plan_code&&window.location.hash==='#enrollment-next'){
+      onboardingPanel?.scrollIntoView({block:'start'});
+    }
   }catch{
     if(selectionFeedback){
       selectionFeedback.hidden=false;
