@@ -1658,6 +1658,44 @@ async function initializeAdminOperations(user) {
           }
         }catch{}
       }
+      const prep=document.createElement('details');prep.className='provider-channel-editor';
+      const prepLabel=document.createElement('summary');
+      prepLabel.textContent='Prepare submission and verification';
+      prep.append(prepLabel);
+      const checklist=document.createElement('div');checklist.className='provider-research-entry';
+      const listing=document.createElement('p');
+      listing.textContent=task.listing_url
+        ?'Exact listing: '+task.listing_url
+        :'No exact listing URL recorded. Verify the listing before preparing a submission.';
+      checklist.append(listing);
+      if(task.listing_url){
+        try{
+          const u=new URL(task.listing_url);
+          if(u.protocol==='https:'&&!u.username&&!u.password){
+            const link=document.createElement('a');link.href=u.href;
+            link.target='_blank';link.rel='noopener noreferrer';link.textContent='View exact customer listing';
+            checklist.append(link);
+          }
+        }catch{}
+      }
+      const processNotice=document.createElement('p');
+      processNotice.textContent='Preparation does not submit a request. Confirm the listing, current customer authorization, provider permission, and any required customer verification before using the official route.';
+      checklist.append(processNotice);
+      if(letter){
+        const preview=document.createElement('details');
+        const summary=document.createElement('summary');summary.textContent='Review prepared request';
+        const subject=document.createElement('p');subject.textContent='Subject: '+letter.subject;
+        const body=document.createElement('pre');body.textContent=letter.body;
+        body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';
+        preview.append(summary,subject,body);checklist.append(preview);
+      }
+      const verifyLabel=document.createElement('label');verifyLabel.textContent='Before recording a real submission:';
+      const verified=document.createElement('input');verified.type='checkbox';
+      verified.id='verify-task-'+task.id;
+      const verifiedText=document.createElement('span');
+      verifiedText.textContent='I verified the matching listing, valid authorization, accepted provider route, and actual provider submission receipt.';
+      verifyLabel.prepend(verified);verifyLabel.append(verifiedText);
+      checklist.append(verifyLabel);prep.append(checklist);
       const row=document.createElement('div');row.className='admin-task-controls';
       const select=document.createElement('select');
       for(const v of ['research_needed','manual_action','ready_to_send','customer_action','unable_to_verify','not_found']){
@@ -1690,6 +1728,7 @@ async function initializeAdminOperations(user) {
         }catch{}
       }
       const record=makeAction(letter?.delivery_status==='submitted'?'Submission Recorded':'Record Manual Submission','listing-confirm',async()=>{
+        if(!verified.checked){meta.textContent='Check the submission verification box before recording a receipt.';prep.open=true;verified.focus();return;}
         const receipt=window.prompt('Enter the real submission confirmation, receipt number, or official request reference (minimum 8 characters). Only do this AFTER submitting the request.');
         if(receipt===null)return;
         if(receipt.trim().length<8){meta.textContent='A valid submission confirmation is required.';return;}
@@ -1721,7 +1760,7 @@ async function initializeAdminOperations(user) {
         if(!paid||revoked)review.disabled=true;
         row.append(review);
       }
-      item.append(title,meta,nextAction,row);
+      item.append(title,meta,nextAction,prep,row);
       const procedure=document.createElement('details');
       procedure.className='provider-channel-editor';
       const procedureTitle=document.createElement('summary');procedureTitle.textContent='Manual provider procedure';
