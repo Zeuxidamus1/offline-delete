@@ -82,7 +82,14 @@ test('proposed monthly plans cannot accidentally start the old one-time checkout
  assert.ok(!managed.includes('id="managed-plan-preview"'));
  assert.ok(!managed.includes('id="managed-onboarding"'));
  const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
- assert.ok(js.includes("plusButton?.addEventListener('click',()=>setPlanSelection('plus'))"));
+ assert.ok(js.includes("plusButton?.addEventListener('click',()=>showPlanDetails('plus'))"));
+ assert.ok(js.includes("planButton?.addEventListener('click',()=>showPlanDetails('basic'))"));
+ assert.ok(js.includes("detailBenefits.replaceChildren()"));
+ assert.ok(managed.includes('id="managed-plan-details"'));
+ assert.ok(managed.includes('id="managed-plan-detail-title"'));
+ assert.ok(managed.includes('id="managed-plan-benefits"'));
+ assert.ok(managed.includes('id="managed-plan-close"'));
+ assert.ok(!managed.includes('Choose the plan that fits your needs.'));
  assert.ok(js.includes("if(intake)intake.hidden=true;"));
  assert.ok(js.includes("function formatCustomerNumber(value)"));
  assert.ok(js.includes("'PD-C-'+digits"));
