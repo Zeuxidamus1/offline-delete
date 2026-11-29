@@ -825,3 +825,16 @@ body[data-page="scan-results"] .manual-listing-form button:hover:not(:disabled),
  .plan-compare-features{grid-template-rows:none}
  .plan-feature{min-height:2.9rem}
 }
+
+/* Explicit saved plan selections, separate from billing status. */
+.plan-compare-action{margin-top:auto;padding-top:1.1rem}
+.plan-select-button{width:100%;display:flex;align-items:center;justify-content:center;min-height:46px;border-radius:.58rem;background:#194e34;border:1px solid #194e34;color:#fff;font-weight:760;font-size:.9rem;cursor:pointer}
+.plan-select-button:hover:not(:disabled){background:#246843}
+.plan-select-button:disabled{opacity:.6;cursor:wait}
+.plan-compare-card.is-selected{border-color:#348156;box-shadow:0 0 0 2px #3689572c,0 8px 25px #143b240c}
+.plan-compare-card.is-selected .plan-select-button{background:#e6f4e9;border-color:#4f9e6b;color:#1d6539}
+.plan-compare-card.is-selected .plan-select-button::before{content:"✓";font-size:1.02rem;margin-right:.45rem}
+.plan-compare-card.is-selected .plan-select-button:hover:not(:disabled){background:#d7eddd}
+.plan-compare-action .plan-compare-status{margin:.65rem 0 0;padding:0;text-align:center}
+.plan-selection-feedback{padding:.75rem .95rem;border-radius:.6rem;margin:1rem 0 0;background:#edf5ef;border:1px solid #cce2d0;color:#225b39;font-size:.86rem;font-weight:670}
+.plan-selection-feedback[hidden]{display:none!important}
