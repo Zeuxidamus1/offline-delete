@@ -148,6 +148,18 @@ Deno.serve(async request=>{
   const {error:membershipError}=await db.from("customer_memberships")
     .upsert(fields,{onConflict:"stripe_subscription_id"});
   if(membershipError)return respond({error:"Could not reconcile membership"},503);
+  // A lapsed or canceled subscription cannot keep an active subscription case.
+  // Preserve the history and case number, but stop pending work.
+  if(["canceled","unpaid"].includes(status)){
+   const {data:member,error:memberLookupError}=await db.from("customer_memberships")
+     .select("id").eq("stripe_subscription_id",subscriptionId).eq("user_id",userId).maybeSingle();
+   if(memberLookupError||!member)return respond({error:"Cannot verify canceled case ownership"},503);
+   const {error:caseError}=await db.from("subscription_cases")
+     .update({status:"canceled",updated_at:new Date().toISOString()})
+     .eq("membership_id",member.id).eq("user_id",userId)
+     .in("status",["active","awaiting_review"]);
+   if(caseError)return respond({error:"Could not pause canceled subscription case"},503);
+  }
   const {error:receiptError}=await db.from("subscription_billing_events")
     .insert({stripe_event_id:event.id,event_type:event.type,subscription_id:subscriptionId});
   if(receiptError){
