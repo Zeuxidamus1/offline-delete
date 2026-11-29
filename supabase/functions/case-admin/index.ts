@@ -20,7 +20,12 @@ Deno.serve(async req=>{
      .select("source_row,provider_name,website_url,canonical_hostname,source_category,source_regions,review_status,review_notes,reviewed_at,priority_wave,duplicate_of_source_row")
      .order("priority_wave",{ascending:true}).order("source_row",{ascending:true}).limit(500);
    if(error)return response({error:"Could not load research catalog"},500);
-   return response({items:data||[]});
+   const {data:checks,error:checkError}=await db.from("provider_optout_research")
+     .select("source_row,channel_state,method,optout_candidate_url,evidence_url,evidence_basis,agent_support,customer_verification,research_notes,researched_at,ready_for_customer_coverage")
+     .limit(500);
+   if(checkError)return response({error:"Could not load provider channel research"},500);
+   const byRow=new Map((checks||[]).map(item=>[item.source_row,item]));
+   return response({items:(data||[]).map(item=>({...item,channel:byRow.get(item.source_row)||null}))});
  }
  if(body.action==="review_provider_research"){
    const statuses=["pending_review","website_verified","removal_channel_verified","inaccessible","not_applicable"];
@@ -31,6 +36,14 @@ Deno.serve(async req=>{
      return response({error:"Invalid research review"},400);
    if(status!=="pending_review"&&note.length<12)
      return response({error:"Record actual verification evidence or reason (12+ characters)"},400);
+   if(status==="removal_channel_verified"){
+     if(note.length<40)return response({error:"Document a specific manual channel verification (40+ characters)"},400);
+     const {data:channel}=await db.from("provider_optout_research")
+       .select("channel_state,evidence_basis,evidence_url,optout_candidate_url").eq("source_row",row).maybeSingle();
+     if(!channel||channel.channel_state!=="official_route_documented"||
+        channel.evidence_basis!=="provider_page"||!channel.evidence_url||!channel.optout_candidate_url)
+       return response({error:"An official documented provider removal route is required"},409);
+   }
    const {data:found}=await db.from("provider_research_catalog").select("source_row")
      .eq("source_row",row).maybeSingle();
    if(!found)return response({error:"Catalog entry not found"},404);
