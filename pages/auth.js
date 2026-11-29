@@ -940,6 +940,11 @@ async function initializeManagedCases(user) {
   const followupResponse=await withTimeout(supabase.from('case_followup_reminders')
     .select('case_id,site_slug,due_at,status').eq('user_id',user.id));
   const followups=followupResponse.error?[]:followupResponse.data||[];
+  const customResponse=await withTimeout(supabase.from('custom_removal_requests')
+    .select('id,case_id,listing_url,site_name,customer_note,status,created_at,submitted_at')
+    .eq('user_id',user.id).order('created_at',{ascending:false}));
+  const customRequests=customResponse.error?[]:customResponse.data||[];
+
 
   let checkoutReady=false;
   try{
@@ -1025,6 +1030,65 @@ async function initializeManagedCases(user) {
     }
     if(!cases.length)list.textContent='No managed cases yet.';
   }
+  appText('custom-link-count',String(customRequests.length));
+  const customList=document.getElementById('custom-removal-list');
+  if(customList){
+    customList.replaceChildren();
+    for(const request of customRequests){
+      const line=document.createElement('div');line.className='managed-case-site';
+      const info=document.createElement('span');
+      const name=document.createElement('strong');name.textContent=request.site_name;
+      const link=document.createElement('span');link.textContent=' · '+new URL(request.listing_url).hostname;
+      info.append(name,link);
+      const state=document.createElement('span');state.className='app-pill';
+      state.textContent=request.status.replaceAll('_',' ');
+      line.append(info,state);customList.append(line);
+    }
+    if(!customRequests.length)customList.textContent='No custom links submitted.';
+  }
+  const customForm=document.getElementById('custom-removal-form');
+  const customCase=document.getElementById('custom-case-select');
+  const customFeedback=document.getElementById('custom-removal-feedback');
+  if(customForm&&customCase){
+    const eligibleCases=cases.filter(c=>c.payment_status==='paid'&&['paid','active'].includes(c.status)
+      &&!authorizations.find(a=>a.id===c.authorization_id)?.revoked_at);
+    customCase.replaceChildren();
+    for(const c of eligibleCases){
+      const opt=document.createElement('option');opt.value=c.id;
+      opt.textContent='Case '+c.id.slice(0,8).toUpperCase();customCase.append(opt);
+    }
+    customForm.hidden=!eligibleCases.length;
+    if(!eligibleCases.length && customFeedback)customFeedback.textContent='Custom links are available with an active paid removal case.';
+    customForm.addEventListener('submit',async event=>{
+      event.preventDefault();
+      const button=document.getElementById('custom-submit');button.disabled=true;
+      if(customFeedback)customFeedback.textContent='Adding your link…';
+      const link=document.getElementById('custom-listing-url').value.trim();
+      let u;
+      try{
+        u=new URL(link);
+        if(u.protocol!=='https:'||!u.hostname.includes('.')||u.username||u.password||u.hash)
+          throw Error('invalid');
+      }catch{
+        if(customFeedback)customFeedback.textContent='Enter a public HTTPS listing URL without credentials or fragments.';
+        button.disabled=false;return;
+      }
+      try{
+        const {error}=await withTimeout(supabase.rpc('submit_custom_removal_link',{
+          p_case_id:customCase.value,
+          p_listing_url:u.href,
+          p_site_name:document.getElementById('custom-site-name').value.trim(),
+          p_customer_note:document.getElementById('custom-link-note').value.trim()||null
+        }));
+        if(error)throw error;
+        if(customFeedback)customFeedback.textContent='Link received for review. No removal request has been sent yet.';
+        window.location.reload();
+      }catch(error){
+        if(customFeedback)customFeedback.textContent=error.message||'Could not submit this listing.';
+        button.disabled=false;
+      }
+    });
+  }
   appText('managed-case-count',String(cases.length));
   const form=document.getElementById('managed-case-form');
   if(!form || form.closest('[hidden]'))return;
@@ -1092,6 +1156,52 @@ async function initializeAdminOperations(user) {
     appText('admin-actives',String(cases.filter(x=>x.status==='active').length));
     appText('admin-queue-count',String(tasks.filter(x=>['research_needed','manual_action','customer_action'].includes(x.status)).length));
     appText('admin-task-total',String(tasks.length));
+    const customRequests=(data.custom_requests||[]).filter(item=>visibleCaseIds.has(item.case_id));
+    appText('admin-custom-total',String(customRequests.length));
+    const customRoot=document.getElementById('admin-custom-list');
+    if(customRoot){
+      customRoot.replaceChildren();
+      for(const item of customRequests){
+        const caseRow=cases.find(c=>c.id===item.case_id);
+        const revoked=Boolean(caseRow && authorizationMap.get(caseRow.authorization_id)?.revoked_at);
+        const entry=document.createElement('div');entry.className='admin-task-entry';
+        const heading=document.createElement('strong');heading.textContent=item.site_name+' · Case '+item.case_id.slice(0,8).toUpperCase();
+        const detail=document.createElement('small');detail.textContent=item.status.replaceAll('_',' ');
+        const url=document.createElement('a');
+        url.textContent='Open customer-submitted listing';url.target='_blank';url.rel='noopener noreferrer';
+        try{const u=new URL(item.listing_url);if(u.protocol==='https:')url.href=u.href;}catch{}
+        const select=document.createElement('select');
+        for(const v of ['review_needed','in_review','needs_customer','not_found','unable_to_process','submitted','verified_removed']){
+          const opt=document.createElement('option');opt.value=v;opt.textContent=v.replaceAll('_',' ');
+          opt.selected=v===item.status;select.append(opt);
+        }
+        const save=makeAction('Save Status','listing-confirm',async()=>{
+          let receipt=null;
+          if(select.value==='submitted'){
+            receipt=window.prompt('Enter the actual submission confirmation or receipt reference (at least 8 characters).');
+            if(receipt===null)return;
+          }
+          save.disabled=true;
+          const {data:result,error}=await supabase.functions.invoke('case-admin',{
+            method:'POST',body:{action:'update_custom_request',custom_id:item.id,status:select.value,submission_reference:receipt}
+          });
+          if(error||!result?.request){
+            detail.textContent='Status update failed. Check paid authorization and evidence.';
+            save.disabled=false;return;
+          }
+          detail.textContent=result.request.status.replaceAll('_',' ');
+          if(['submitted','verified_removed'].includes(result.request.status))save.disabled=true;
+        });
+        if(!caseRow||caseRow.payment_status!=='paid'||revoked||['submitted','verified_removed'].includes(item.status))save.disabled=true;
+        const controls=document.createElement('div');controls.className='admin-task-controls';
+        controls.append(select,save);
+        if(url.href)entry.append(heading,url,detail,controls);
+        else entry.append(heading,detail,controls);
+        customRoot.append(entry);
+      }
+      if(!customRequests.length)customRoot.textContent='No custom requests.';
+    }
+
     displayItems('admin-cases-list',cases,'No customer cases yet.',c=>{
       const person=people.get(c.user_id);
       return buildRow(person?[person.first_name,person.last_name].filter(Boolean).join(' '):'Customer',
