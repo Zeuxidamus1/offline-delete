@@ -155,3 +155,15 @@ test('custom removals have customer intake, paid authorization and admin review'
  assert.ok(api.includes('Removal verification evidence is required'));
  assert.ok(api.includes('An actual submission reference is required'));
 });
+
+test('custom requests are included in owner progress and have scheduled followup reviews',()=>{
+ const js=read('pages/auth.js');
+ const api=read('supabase/functions/case-admin/index.ts');
+ assert.ok(js.includes("custom_removal_followups"));
+ assert.ok(js.includes("customFollowups"));
+ assert.ok(js.includes("customForCase"));
+ assert.ok(js.includes("review_custom_followup"));
+ assert.ok(api.includes('review_custom_followup'));
+ assert.ok(api.includes('custom_removal_followups'));
+ assert.ok(api.includes('verification_reference'));
+});
