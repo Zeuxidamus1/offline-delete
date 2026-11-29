@@ -45,7 +45,20 @@ Deno.serve(async request=>{
      Boolean(sub.livemode)!==key.startsWith("sk_live_"))
    return reply({error:"Subscription account mismatch"},409);
   const alreadyCanceled=sub.status==="canceled";
-  const now=Math.floor(Date.now()/1000);
+  let now=Math.floor(Date.now()/1000);
+  let simulatedClock=false;
+  // Test clocks move Stripe's invoice timestamps, but not our server's wall clock.
+  // Honor Stripe's verified frozen_time only when using a test API key.
+  if(key.startsWith("sk_test_")&&sub.test_clock){
+   if(typeof sub.test_clock!=="string"||!/^clock_[A-Za-z0-9]+$/.test(sub.test_clock))
+    return reply({error:"Invalid subscription test clock"},409);
+   const clock:any=await stripe("test_helpers/test_clocks/"+encodeURIComponent(sub.test_clock),key);
+   if(clock.id!==sub.test_clock||!Number.isSafeInteger(clock.frozen_time)||clock.frozen_time<=0||
+      clock.status!=="ready")
+    return reply({error:"Subscription test clock is not ready"},503);
+   now=clock.frozen_time;
+   simulatedClock=true;
+  }
   // Stripe records canceled_at when customers request cancellation at the period end.
   const priorCancel=(alreadyCanceled||sub.cancel_at_period_end)&&
     Number.isSafeInteger(sub.canceled_at)&&sub.canceled_at>0&&sub.canceled_at<=now?
@@ -123,11 +136,13 @@ Deno.serve(async request=>{
   if(!latest||!choice.paidAt)return reply({error:"Unable to verify paid invoice"},503);
   // Save an immutable eligible request time before making an irreversible Stripe cancellation.
   if(!existing){
-   const {error:insertError}=await db.from("subscription_refund_requests").insert({
+   const row:any={
     user_id:user.id,stripe_subscription_id:subId,stripe_invoice_id:latest.id,
     stripe_payment_intent_id:null,eligibility:choice.category,status:"pending",
     charge_timestamp:new Date(choice.paidAt*1000).toISOString()
-   });
+   };
+   if(simulatedClock)row.requested_at=new Date(now*1000).toISOString();
+   const {error:insertError}=await db.from("subscription_refund_requests").insert(row);
    if(insertError&&insertError.code!=="23505")
     return reply({error:"Unable to record your refund request. Contact support@privacyducks.com."},503);
   }
