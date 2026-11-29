@@ -69,9 +69,9 @@ jobs:
           for (const id of ['managed-case-form','managed-cases-list']) {
             if (!managed.includes('id=\"' + id + '\"')) process.exit(1);
           }
-          if (managed.includes('id=\\\"managed-covered-sites\\\"')) process.exit(1);
-          if (!home.includes('class=\\\"privacy-process\\\"')) process.exit(1);
-          if (home.includes('href=\\\"#how-it-works\\\"\u003eHow it works\u003c/a\u003e')) process.exit(1);
+          if (managed.includes('managed-covered-sites')) process.exit(1);
+          if (!home.includes('privacy-process-list')) process.exit(1);
+          if (home.includes('How it works</a>')) process.exit(1);
           for (const id of ['admin-access-state','admin-dashboard','admin-tasks-list']) {
             if (!admin.includes('id=\"' + id + '\"')) process.exit(1);
           }
