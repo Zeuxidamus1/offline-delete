@@ -23,7 +23,7 @@ The new Supabase Edge Functions are separate from the legacy one-time payment sy
 - `subscription-checkout` (JWT required): reads the saved selected plan, verifies profile, validates Stripe price ID/amount/interval, reuses existing open sessions and creates hosted subscription Checkout only when activated
 - `subscription-webhook` (JWT disabled intentionally): validates raw Stripe signature, re-reads current subscription, verifies signed-in user's original checkout attempt and paid latest invoice, and reconciles memberships idempotently
 - `subscription-authorization` (JWT required): validates signed name and explicit terms for verified active membership; holds case creation until independently approved
-- `subscription-portal` (JWT required): opens Stripe Customer Portal for the authenticated user's verified billing customer
+- `subscription-portal` (JWT required): opens Stripe Customer Portal for the authenticated user's verified billing customer using only a separately verified no-cancellation configuration
 
 Data: `subscription_checkout_attempts` and `subscription_billing_events` are service-only; `subscription_authorizations` and `subscription_cases` are read-only for their owners. They never mint a membership from client selection or a redirect parameter.
 
@@ -36,6 +36,7 @@ Data: `subscription_checkout_attempts` and `subscription_billing_events` are ser
 **Activation gates** (all default closed):
 - `SUBSCRIPTION_CHECKOUT_ENABLED=true`
 - `SUBSCRIPTION_FULFILLMENT_APPROVED=true` (requires operational capacity and verified coverage)
+- `SUBSCRIPTION_CANCELLATION_ENABLED=true` and `SUBSCRIPTION_AUTO_REFUNDS_ENABLED=true` (customer guarantees must be operational before charging)
 - `SUBSCRIPTION_LIVE_APPROVED=true` only after test-mode end-to-end verification and an explicit live-launch decision; test keys do not need this
 - `SUBSCRIPTION_PORTAL_ENABLED=true` after Stripe Customer Portal configuration
 - `SUBSCRIPTION_CASE_CREATION_ENABLED=true` only when real authorized case fulfillment is operational
@@ -73,8 +74,11 @@ Customer-facing policy: [Refund Policy](https://privacyducks.com/refund-policy.h
 - `subscription-cancel` requires a real signed-in account, matches the membership's Stripe customer and subscription IDs, checks the latest paid invoice's `billing_reason` and `status_transitions.paid_at`, uses `30 * 86400` and `5 * 86400` second windows, verifies invoice payment and charge, and creates a Stripe refund with a deterministic idempotency key.
 - Only successful Stripe refund responses are recorded as successful; pending and unverifiable refunds are shown as pending or requiring support review.
 - Customer-readable, server-written `subscription_refund_requests` records requests and outcomes; no direct client-side refund operations.
-- `SUBSCRIPTION_CANCELLATION_ENABLED=true` enables online cancellation; `SUBSCRIPTION_AUTO_REFUNDS_ENABLED=true` separately enables refund execution after testing. Both are closed by default.
-- Stripe Billing Portal cancellations are **not** routed through `subscription-cancel` automatically. Before launch, either disable cancellation within the Portal and use the site's own Cancel Subscription action, or implement an equivalent webhook-backed automatic-refund path for Portal cancellations. A customer who cancels by contacting support must also receive their guaranteed refund if eligible.
+- `SUBSCRIPTION_CANCELLATION_ENABLED=true` enables online cancellation; `SUBSCRIPTION_AUTO_REFUNDS_ENABLED=true` separately enables refund execution after testing. Both are closed by default. Subscription Checkout additionally requires both flags to be enabled before it can charge anyone.
+- Refund requests from Stripe Portal cancellations may still qualify. We honor the verified Stripe `canceled_at` timestamp if cancellation was recorded during the guarantee window, even if the customer requests reconciliation later.
+- When an initial charge and monthly renewal both fall within their respective refund windows (possible after a 28-day month), we preserve requests for both invoices and require staff review rather than automatically refunding only one.
+- Only refund requests linked to the authenticated Stripe subscription owner and the correct Stripe customer are processed. For normal cases, Stripe refund idempotency keys prevent duplicate refunds; signed `refund.created`, `refund.updated`, and `refund.failed` events reconcile the stored refund status.
+- `subscription-portal` requires `STRIPE_PORTAL_SAFE_CONFIGURATION_ID` pointing to a verified Stripe billing portal configuration with `subscription_cancel.enabled=false` and `subscription_update.enabled=false`. This prevents Portal actions from bypassing refund-aware cancellation. The account Cancel Subscription button performs cancellation/refund processing; canceled members can also request refund reconciliation. A customer who cancels by contacting support must also receive their guaranteed refund if eligible.
 - Test normal cancellation, renewal refund exactly at the 120-hour boundary, full 30-day initial refund, missing invoice payments, duplicate clicks, Stripe retry/idempotency, charge mismatches, and webhook reconciliation before enabling gates.
 - Refunds should be reviewed for local consumer protection law and tax implications before charging customers.
 
