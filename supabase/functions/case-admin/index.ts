@@ -38,7 +38,7 @@ Deno.serve(async req=>{
      db.from("case_site_tasks").select("id,site_slug,status,channel,listing_url,internal_note,updated_at").eq("case_id",c.id).order("created_at"),
      db.from("case_removal_correspondence").select("id,task_id,site_slug,channel,delivery_status,delivery_reference,subject,body,submitted_at").eq("case_id",c.id),
      db.from("case_events").select("id,event_type,site_slug,detail,created_at").eq("case_id",c.id).order("created_at",{ascending:false}).limit(100),
-     db.from("case_provider_messages").select("id,site_slug,task_id,direction,external_message_id,in_reply_to,sender_email,recipient_email,subject,body_internal,suggested_outcome,review_status,received_at").eq("case_id",c.id).order("received_at",{ascending:false}).limit(100),
+     db.from("case_provider_messages").select("id,site_slug,task_id,direction,external_message_id,in_reply_to,sender_email,recipient_email,subject,body_internal,suggested_outcome,review_status,review_evidence,received_at").eq("case_id",c.id).order("received_at",{ascending:false}).limit(100),
      db.from("customer_case_updates").select("site_slug,status,message,created_at").eq("case_id",c.id).order("created_at",{ascending:false}).limit(100),
      db.from("supported_sites").select("slug,name")
    ]);
@@ -74,6 +74,7 @@ Deno.serve(async req=>{
    const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
    if(!uuid.test(id)||!["acknowledged","needs_customer","verified_removed","request_rejected"].includes(action))
      return response({error:"Invalid reply review"},400);
+   if(evidence.length>2000)return response({error:"Evidence note is too long"},400);
    if(action==="verified_removed"&&evidence.length<30)
      return response({error:"Document at least 30 characters of actual provider confirmation or independent removal evidence"},400);
    const {data:message,error:messageError}=await db.from("case_provider_messages")
@@ -92,7 +93,7 @@ Deno.serve(async req=>{
       return response({error:"A previously submitted request is required for verified removal"},409);
    const now=new Date().toISOString();
    const {data:reviewed,error:reviewError}=await db.from("case_provider_messages")
-     .update({review_status:"reviewed",reviewed_at:now,reviewed_by:user.id}).eq("id",id)
+     .update({review_status:"reviewed",review_evidence:evidence||null,reviewed_at:now,reviewed_by:user.id}).eq("id",id)
      .eq("review_status","awaiting_review").select("id").maybeSingle();
    if(reviewError||!reviewed)return response({error:"Review already processed"},409);
    const statusMap:{[key:string]:string}={needs_customer:"customer_action",verified_removed:"verified_removed",request_rejected:"unable_to_verify"};
