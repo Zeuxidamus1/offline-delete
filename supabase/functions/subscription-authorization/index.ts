@@ -2,6 +2,36 @@ import {createClient} from "npm:@supabase/supabase-js@2.119.2";
 const cors={"Access-Control-Allow-Origin":"https://privacyducks.com","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS"};
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json","Cache-Control":"no-store"}});
 const consent="I authorize Privacyducks to locate public listings associated with my submitted personal information and submit eligible opt-out requests on my behalf under my selected monthly plan. I understand that websites may require my own verification, that removals cannot be guaranteed, that I may revoke future authorization, and that signing does not by itself create a paid subscription.";
+
+async function reconcileMonthlyMonitoring(db:any,userId:string,membershipId:string,active:boolean){
+  // Disabled by default. Do not queue paid monitoring before operational approval.
+  try {
+    if(!active){
+      await db.from("monitoring_schedules").update({
+        enabled:false,subscription_active:false,updated_at:new Date().toISOString()
+      }).eq("user_id",userId);
+      return;
+    }
+    if(Deno.env.get("SUBSCRIPTION_MONITORING_ENABLED")!=="true")return;
+    const [profile,authorization,existing]=await Promise.all([
+      db.from("customer_profiles").select("consent_to_search").eq("user_id",userId).maybeSingle(),
+      db.from("subscription_authorizations").select("id").eq("user_id",userId)
+       .eq("membership_id",membershipId).is("revoked_at",null).maybeSingle(),
+      db.from("monitoring_schedules").select("enabled,subscription_active,next_check_at")
+       .eq("user_id",userId).maybeSingle()
+    ]);
+    if(profile.error||authorization.error||existing.error)throw new Error("Monitoring verification unavailable");
+    if(!profile.data?.consent_to_search||!authorization.data)return;
+    if(existing.data?.enabled&&existing.data?.subscription_active)return;
+    const nextAt=existing.data?.next_check_at&&Date.parse(existing.data.next_check_at)>Date.now()?
+      existing.data.next_check_at:new Date(Date.now()+60000).toISOString();
+    const record={user_id:userId,enabled:true,subscription_active:true,
+       next_check_at:nextAt,updated_at:new Date().toISOString()};
+    const {error}=await db.from("monitoring_schedules").upsert(record,{onConflict:"user_id"});
+    if(error)throw error;
+  }catch(err){console.error("subscription_monitoring_sync_failed",String((err as Error)?.message||"unknown"));}
+}
+
 Deno.serve(async request=>{
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:cors});
  if(request.method!=="POST")return reply({error:"Method not allowed"},405);
@@ -61,6 +91,7 @@ Deno.serve(async request=>{
    if(createError)return reply({error:"Unable to save authorization"},503);
    authorizationId=created.id;
   }
+  await reconcileMonthlyMonitoring(db,user.id,membership.id,true);
   // Never launch case work without explicit business approval and a real paid membership.
   if(Deno.env.get("SUBSCRIPTION_CASE_CREATION_ENABLED")!=="true")
    return reply({authorized:true,case_created:false});
@@ -88,6 +119,7 @@ Deno.serve(async request=>{
  const {error:revokeError}=await db.from("subscription_authorizations").update({revoked_at:new Date().toISOString()})
   .eq("id",authorization.id).eq("user_id",user.id).is("revoked_at",null);
  if(revokeError)return reply({error:"Could not revoke authorization"},503);
+ await reconcileMonthlyMonitoring(db,user.id,authorization.membership_id,false);
  await db.from("subscription_cases").update({status:"canceled",updated_at:new Date().toISOString()})
    .eq("authorization_id",authorization.id).eq("user_id",user.id).in("status",["awaiting_review","active"]);
  return reply({revoked:true});
