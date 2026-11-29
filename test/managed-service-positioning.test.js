@@ -94,14 +94,16 @@ test('proposed monthly plans cannot accidentally start the old one-time checkout
  assert.ok(js.includes("Removal of multiple emails, addresses and phone numbers"));
  assert.ok(js.includes("Recurring removals"));
  assert.ok(js.includes("Automated data removal"));
- assert.ok(managed.includes('up to 5 custom website URL reviews each month'));
+ assert.ok(!managed.includes('up to 5 custom website URL reviews each month'));
+ assert.ok(!managed.includes('Standard supported removal sites, monitoring, and case tracking.'));
+ assert.ok(!managed.includes('PLAN DETAILS'));
  for(const feature of [
    'Up to 5 custom website URL requests per month for review and eligible removal',
    'Priority review of removal requests',
    'Google and Bing search results',
    'Detailed monthly reports',
    'Priority customer support',
-   'Proposed Plus features'
+   'Planned features. Custom URLs require review.'
  ]) assert.ok(js.includes(feature),feature);
  assert.ok(!managed.includes('id="managed-checkout-plus"'));
  assert.ok(managed.includes('id="managed-plan-close"'));
