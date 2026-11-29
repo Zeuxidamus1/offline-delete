@@ -29,8 +29,8 @@ test('proposed prices do not act as payment buttons or active site coverage clai
   assert.match(home,/\$8\.99/);
   assert.match(home,/Coming soon/);
   assert.match(home,/In development/);
-  assert.match(home,/not currently available/);
-  assert.match(home,/not verified live coverage/);
+  assert.match(home,/Enrollment opens after launch/);
+  assert.ok(!home.includes('Additional subscription packages are under evaluation'));
   const pricing=home.slice(home.indexOf('id="pricing"'));
   assert.ok(!pricing.includes('checkout.stripe.com'));
   assert.ok(!pricing.includes('<button'));
