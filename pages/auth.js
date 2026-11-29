@@ -1203,24 +1203,22 @@ async function initializeManagedCases(user) {
   const form=document.getElementById('managed-case-form');
   if(!form)return;
   const planButton=document.getElementById('managed-select-basic');
-  if(planButton){
-    // The former one-time checkout is legacy-only. New monthly plan enrollment
-    // must wait for subscription-mode Checkout, signed plan terms and webhook support.
-    planButton.disabled=true;
-    planButton.textContent='Enrollment Coming Soon';
-  }
+  const plusButton=document.getElementById('managed-select-plus');
+  const planPreview=document.getElementById('managed-plan-preview');
+  const showPlan=plan=>{
+    const plus=plan==='plus';
+    if(planButton)planButton.setAttribute('aria-pressed',String(!plus));
+    if(plusButton)plusButton.setAttribute('aria-pressed',String(plus));
+    if(planPreview)planPreview.textContent=plus
+      ?'Plus: All Basic services plus customer-submitted website links for review. Proposed at $19.99 per month. Enrollment is not open yet.'
+      :'Basic: Standard supported removals, monitoring, and case tracking. Proposed at $12.99 per month. Enrollment is not open yet.';
+  };
+  planButton?.addEventListener('click',()=>showPlan('basic'));
+  plusButton?.addEventListener('click',()=>showPlan('plus'));
+  // The former one-time intake stays hidden: monthly enrollment requires
+  // subscription checkout and a separate verified billing webhook.
   const intake=document.getElementById('managed-intake');
-  planButton?.addEventListener('click',()=>{
-    // Never activate the legacy one-time order through a proposed monthly plan.
-    return;
-    if(!checkoutReady)return;
-    if(!profile?.first_name||!profile?.last_name||!profile.consent_to_search){
-      if(feedback)feedback.textContent='Complete My Information before selecting a plan.';
-      return;
-    }
-    if(intake)intake.hidden=false;
-    document.getElementById('managed-signed-name')?.focus();
-  });
+  if(intake)intake.hidden=true;
   const nameField=document.getElementById('managed-signed-name');
   if(profile?.first_name && profile?.last_name){
     nameField.placeholder='Type '+profile.first_name+' '+profile.last_name;
@@ -1228,7 +1226,7 @@ async function initializeManagedCases(user) {
   const currentOpen=cases.find(c=>c.status==='draft'||c.status==='awaiting_payment');
   if(currentOpen){
     form.hidden=true;
-    if(planButton)planButton.disabled=true;
+
     if(intake)intake.hidden=true;
     if(feedback && checkoutMessage!=='success' && checkoutMessage!=='cancelled'){
       feedback.textContent=currentOpen.status==='awaiting_payment'
@@ -1240,7 +1238,7 @@ async function initializeManagedCases(user) {
   }
   if(!profile?.first_name||!profile?.last_name||!profile.consent_to_search){
     const button=document.getElementById('managed-create-case');button.disabled=true;
-    if(planButton)planButton.disabled=true;
+
     if(feedback)feedback.textContent='Complete your profile and enable search authorization before starting a case.';
     return;
   }
