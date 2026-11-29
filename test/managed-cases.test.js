@@ -16,7 +16,8 @@ test('managed service pages exist and do not advertise working checkout',()=>{
  }
  assert.ok(!pages.managed.includes('22 Covered Websites'));
  assert.ok(!pages.managed.includes('managed-covered-sites'));
- assert.ok(pages.managed.includes('id="managed-select-basic"'));
+ assert.ok(pages.managed.includes('class="plan-compare-grid"'));
+ assert.ok(!pages.managed.includes('managed-select-basic'));
  assert.ok(src.includes("'managed.html': page('managed'"));
  assert.ok(src.includes("'admin.html': page('admin'"));
 });
