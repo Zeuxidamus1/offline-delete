@@ -1122,7 +1122,9 @@ async function initializeManagedCases(user) {
   const cancelButton=document.getElementById('subscription-cancel');
   const cancelResult=document.getElementById('subscription-cancel-result');
   if(billingPanel)billingPanel.hidden=!membership?.stripe_subscription_id;
-  if(membership?.stripe_subscription_id&&['active','trialing','past_due','unpaid'].includes(membership.status)){
+  if(membership?.stripe_subscription_id&&['active','trialing','past_due','unpaid','incomplete','canceled'].includes(membership.status)){
+    const alreadyCanceled=membership.status==='canceled';
+    if(cancelButton)cancelButton.textContent=alreadyCanceled?'Check Refund Eligibility':'Cancel Subscription';
     try{
       const {data,error}=await withTimeout(supabase.functions.invoke('subscription-cancel',{method:'GET'}));
       if(cancelButton)cancelButton.hidden=!!error||data?.ready!==true;
@@ -1130,7 +1132,9 @@ async function initializeManagedCases(user) {
       if(cancelButton)cancelButton.hidden=true;
     }
     cancelButton?.addEventListener('click',async()=>{
-      if(!window.confirm('Cancel your monthly subscription? Eligible payments are refunded under the Refund Policy. If your payment is outside the refund window, service normally continues until your paid period ends.'))return;
+      if(!window.confirm(alreadyCanceled?
+        'Check whether the payment for your canceled subscription qualifies for a refund?':
+        'Cancel your monthly subscription? Eligible payments are refunded under our Refund Policy. Otherwise, service normally continues until your paid period ends.'))return;
       cancelButton.disabled=true;
       if(cancelResult){cancelResult.hidden=false;cancelResult.textContent='Processing cancellation…';}
       try{
