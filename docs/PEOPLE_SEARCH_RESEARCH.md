@@ -51,9 +51,31 @@ Provider channel review data lives in `public.provider_optout_research` with adm
 | PeopleSearchNow | Independent lead only | [Opt-out](https://www.peoplesearchnow.com/opt-out); direct route blocked in research session | [Guide](https://www.ghostvault.live/remove-from/peoplesearchnow) |
 | USA People Search | Historical agency reference; current URL to verify | [Manage](https://www.usa-people-search.com/manage/); form inaccessible during current research | [Pennsylvania victim-services guide](https://www.pa.gov/content/dam/copapwp-pagov/en/pccd/documents/victim-services/documents/2023-stop-conference/digital_exhaust_guide-law_enforcement_partners_version_2.0_final.pdf) |
 
-**Priority wave review:** 29 of 29 entries in waves 1 and 2 now have a recorded research finding; 248 wave-3 entries remain unresearched. These are preliminary source investigations, not 29 operational broker integrations or verified submissions. At initial review, 10 routes are documented in provider-published materials or provider correspondence, one is supported by a government record, and the remainder are third-party leads or require reconciliation. None were activated for customer coverage.
+**Priority wave review:** 29 of 29 entries in waves 1 and 2 now have a recorded research finding; 235 wave-3 entries remain unresearched; 13 wave-3 entries have preliminary findings. These are preliminary source investigations, not 29 operational broker integrations or verified submissions. At initial review, 10 routes are documented in provider-published materials or provider correspondence, one is supported by a government record, and the remainder are third-party leads or require reconciliation. None were activated for customer coverage.
 
 The records above contain research evidence but **do not** certify that a submitted customer request will be accepted. Only Spy Dialer's observed official form explicitly had an authorized-agent option in this research session; for all other providers authorized-agent processing needs separate confirmation.
+
+## Wave 3 — first 13 additional investigations (2026-11-28)
+
+These records were added to the admin-only `provider_optout_research` table. They are **research evidence only**, not new live managed-service integrations. No customer data or removal requests were submitted.
+
+| Provider | Evidence class / research outcome | Proposed route and limitation |
+|---|---|---|
+| InfoPay | Official provider privacy policy; authorized agent explicitly permitted with possible written permission and identity check | https://www.infopay.com/privacy ; privacy@infopay.com |
+| PropertyChecker | Provider-published privacy rights page; official form links to TrustArc | https://www.propertychecker.com/optout ; owner is InfoPay, Inc.; cross-brand suppression not assumed |
+| RecordsFinder | Provider-published optout page; privacy and covered-person routes | https://recordsfinder.com/optout/ ; owner is InfoPay, Inc.; do not treat parent request as verified site-specific removal |
+| StateRecords.org | Provider-published optout page and covered-person email route | https://staterecords.org/optout ; distinguish data-sale rights from actual public-record listing suppression |
+| National Public Data (current domain) | Provider-published optout route, HTTP 403 in research session | https://nationalpublicdata.com/optout.html ; operator states it is **not** the 2024-breach operator |
+| OurStates | Provider-published optout search-and-select form, network fetch timed out | https://ourstates.org/opt-out ; no live customer flow test |
+| SearchBug | California DOJ registration describes route for protected individuals; direct form inaccessible | https://www.searchbug.com/ccpa.aspx ; https://oag.ca.gov/node/186690 |
+| Names and Facts | Independent lead; provider page returned 403 | https://namesandfacts.com/do-not-sell-my-info ; needs direct verification |
+| RealtyHop | Independent lead; official redaction form inaccessible to research client | https://www.realtyhop.com/redaction/property-record ; likely property-record redaction rather than global deletion |
+| PhoneNumbers.org | Official state FAQ mentions data opt-out, but tested /optout URLs were 404 | No functional accepted removal endpoint yet verified |
+| Alabama People Records | Independent state-network lead; opt-out returned 404 | https://alabamapeoplerecords.org/opt-out ; investigate separate network ownership |
+| Alaska People Records | Independent state-network lead; opt-out returned 404 | https://alaskapeoplerecords.org/opt-out ; no working submission verified |
+| Louisiana People Records | Independent state-network lead; opt-out returned 404 | https://louisianapeoplerecords.org/opt-out ; not the same site as Louisiana.StateRecords.org |
+
+**Operational note:** The current research records demonstrate that InfoPay publishes an agent authorization policy and operates multiple distinct data sites. A single parent company does not demonstrate that one request removes records from its affiliates. Likewise, privacy links that only disable ad targeting are not proof of public listing deletion. All wave-3 `ready_for_customer_coverage` flags remain false.
 
 ## Required before enabling each site
 
