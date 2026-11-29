@@ -11,6 +11,8 @@ const config=()=>{
  return {secret,webhook,basic,plus,testKey,ready:Boolean(
   Deno.env.get("SUBSCRIPTION_CHECKOUT_ENABLED")==="true"&&
   Deno.env.get("SUBSCRIPTION_FULFILLMENT_APPROVED")==="true"&&
+  Deno.env.get("SUBSCRIPTION_CANCELLATION_ENABLED")==="true"&&
+  Deno.env.get("SUBSCRIPTION_AUTO_REFUNDS_ENABLED")==="true"&&
   secret&&webhook&&basic.startsWith("price_")&&plus.startsWith("price_")&&
   (testKey||Deno.env.get("SUBSCRIPTION_LIVE_APPROVED")==="true"))};
 };
@@ -66,7 +68,13 @@ Deno.serve(async request=>{
       return json({error:"Previous checkout is being verified. Refresh later."},409);
    }
    if(old.status==="open"){
-    if(previous.plan_code===choice.plan_code&&typeof old.url==="string"&&old.url.startsWith("https://checkout.stripe.com/"))
+    // An old checkout must be checked against the current server-side approved price.
+    const oldLineItems=await stripe("checkout/sessions/"+encodeURIComponent(oldSession!)+
+      "/line_items?limit=10",cfg.secret);
+    const verifiedPrice=oldLineItems.data?.length===1&&
+      oldLineItems.data[0]?.price?.id===priceId&&oldLineItems.data[0]?.quantity===1;
+    if(previous.plan_code===choice.plan_code&&verifiedPrice&&
+       typeof old.url==="string"&&old.url.startsWith("https://checkout.stripe.com/"))
      return json({checkout_url:old.url});
     await stripe("checkout/sessions/"+encodeURIComponent(oldSession!)+"/expire",cfg.secret,new URLSearchParams());
    }
