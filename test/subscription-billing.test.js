@@ -38,6 +38,11 @@ test('webhook authenticates Stripe and reconciles verified paid invoice and pric
  assert.ok(js.includes('status="incomplete"'));
  assert.ok(js.includes('stripe_subscription_id'));
  assert.ok(js.includes('subscription_billing_events'));
+ assert.ok(js.includes('refund.created'));
+ assert.ok(js.includes('refund.updated'));
+ assert.ok(js.includes('refund.failed'));
+ assert.ok(js.includes('subscription_refund_requests'));
+ assert.ok(js.includes('stripe_refund_id'));
  assert.ok(!js.includes('removal_cases'));
  assert.ok(!js.includes('subscription_cases'));
 });
@@ -58,6 +63,9 @@ test('portal requires user session and saved Stripe customer',()=>{
  assert.ok(js.includes('auth.auth.getUser(token)'));
  assert.ok(js.includes('customer_memberships'));
  assert.ok(js.includes('billing_portal/sessions'));
+ assert.ok(js.includes('STRIPE_PORTAL_SAFE_CONFIGURATION_ID'));
+ assert.ok(js.includes('config.features?.subscription_cancel?.enabled!==false'));
+ assert.ok(js.includes('config.features?.subscription_update?.enabled!==false'));
  assert.ok(js.includes("billing.stripe.com"));
 });
 test('customer sees only verified monthly cases and subscription authorization',()=>{
