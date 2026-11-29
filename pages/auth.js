@@ -1231,12 +1231,155 @@ async function initializeManagedCases(user) {
   });
 }
 
+function initializeAdminCaseTools() {
+ const form=document.getElementById('admin-case-search-form');
+ const input=document.getElementById('admin-case-search');
+ const feedback=document.getElementById('admin-case-feedback');
+ const file=document.getElementById('admin-case-file');
+ const notices=document.getElementById('admin-notification-list');
+ if(!form||!input||!feedback||!file||!notices||form.dataset.initialized)return;
+ form.dataset.initialized='true';
+ const call=async body=>{
+   const {data,error}=await supabase.functions.invoke('case-admin',{method:'POST',body});
+   if(error||data?.error){
+     let message=data?.error||'Could not complete request.';
+     try{const payload=await error?.context?.json();if(payload?.error)message=payload.error;}catch{}
+     throw new Error(message);
+   }
+   return data;
+ };
+ const addValue=(root,label,value)=>{
+   const row=document.createElement('div');row.className='managed-case-site';
+   const key=document.createElement('strong');key.textContent=label;
+   const val=document.createElement('span');val.textContent=value==null||value===''?'Not provided':String(value);
+   row.append(key,val);root.append(row);
+ };
+ const heading=(parent,name)=>{
+   const el=document.createElement('h3');el.textContent=name;parent.append(el);return el;
+ };
+ const showCase=(result)=>{
+   file.hidden=false;file.replaceChildren();
+   const item=result.case,profile=result.profile||{},authorization=result.authorization||{};
+   const names=new Map((result.sites||[]).map(x=>[x.slug,x.name]));
+   heading(file,'Case '+item.case_number);
+   const block=document.createElement('div');block.className='managed-case-sites';
+   addValue(block,'Payment',item.payment_status==='paid'?'Confirmed':'Not confirmed');
+   addValue(block,'Package',item.service_type==='basic_10'?'Basic Cleanup':item.service_type==='managed_22'?'Legacy Managed Service':item.service_type);
+   addValue(block,'Amount','$'+(item.price_cents/100).toFixed(2));
+   addValue(block,'Payment date',item.paid_at?new Date(item.paid_at).toLocaleString():'Not recorded');
+   addValue(block,'Case status',item.status);
+   file.append(block);
+   heading(file,'Customer Information');
+   const person=document.createElement('div');person.className='managed-case-sites';
+   for(const [label,key] of [['First name','first_name'],['Middle name','middle_name'],['Last name','last_name'],
+     ['Other name','alternate_name'],['Contact email',null],['Phone','phone'],['Street address','street_address'],
+     ['City','city'],['State','state'],['ZIP','postal_code']]){
+     addValue(person,label,key===null?result.account_email:profile[key]);
+   }
+   addValue(person,'Authorization',authorization.revoked_at?'Revoked '+formatDate(authorization.revoked_at):
+      authorization.signed_at?'Signed '+formatDate(authorization.signed_at):'Missing');
+   file.append(person);
+   heading(file,'Provider Tasks');
+   const tasks=document.createElement('div');tasks.className='managed-case-sites';
+   for(const task of result.tasks||[]){
+      addValue(tasks,names.get(task.site_slug)||task.site_slug,task.status.replaceAll('_',' '));
+   }
+   if(!result.tasks?.length)tasks.textContent='No provider tasks.';
+   file.append(tasks);
+   heading(file,'Provider Emails');
+   const messages=document.createElement('div');messages.className='managed-case-sites';
+   for(const msg of result.messages||[]){
+     const card=document.createElement('details');card.className='managed-case-card';
+     const title=document.createElement('summary');
+     title.textContent=(names.get(msg.site_slug)||msg.site_slug)+' · '+msg.direction+' · '+
+      formatDate(msg.received_at)+' · '+msg.review_status.replaceAll('_',' ');
+     const from=document.createElement('p');from.textContent='From: '+msg.sender_email+' | To: '+msg.recipient_email;
+     const subject=document.createElement('strong');subject.textContent=msg.subject;
+     const body=document.createElement('pre');body.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow-y:auto';
+     body.textContent=msg.body_internal;
+     const label=document.createElement('p');label.textContent='Suggested interpretation: '+msg.suggested_outcome.replaceAll('_',' ');
+     card.append(title,from,subject,body,label);
+     if(msg.review_evidence){const proof=document.createElement('p');proof.textContent='Review evidence: '+msg.review_evidence;card.append(proof);}
+     if(msg.direction==='inbound'&&msg.review_status==='awaiting_review'){
+       const select=document.createElement('select');
+       for(const [value,name] of [['acknowledged','Reviewed, no status change'],['needs_customer','Customer action required'],
+           ['request_rejected','Provider declined'],['verified_removed','Verified removed']]){
+         const opt=document.createElement('option');opt.value=value;opt.textContent=name;select.append(opt);
+       }
+       const note=document.createElement('textarea');note.rows=2;note.maxLength=2000;
+       note.placeholder='Verification evidence if marking removed';
+       const btn=makeAction('Save Review','listing-confirm',async()=>{
+         if(select.value==='verified_removed'&&note.value.trim().length<30){
+           feedback.textContent='Verified removal requires at least 30 characters of supporting evidence.';return;
+         }
+         btn.disabled=true;
+         try{
+           await call({action:'review_provider_reply',message_id:msg.id,decision:select.value,
+             verification_evidence:note.value});
+           feedback.textContent='Provider response reviewed.';
+           await loadCase(item.case_number);
+         }catch(err){feedback.textContent=err.message;btn.disabled=false;}
+       });
+       card.append(select,note,btn);
+     }
+     messages.append(card);
+   }
+   if(!result.messages?.length)messages.textContent='No provider emails received or logged.';
+   file.append(messages);
+   heading(file,'Customer Progress');
+   const updates=document.createElement('div');updates.className='managed-case-sites';
+   for(const u of result.updates||[])addValue(updates,formatDate(u.created_at)+' · '+(names.get(u.site_slug)||'Case'),u.message);
+   if(!result.updates?.length)updates.textContent='No updates yet.';
+   file.append(updates);
+ };
+ async function loadCase(query) {
+   file.hidden=true;feedback.textContent='Finding case…';
+   try{
+     const result=await call({action:'lookup_case',case_query:query});
+     input.value=result.case.case_number;
+     showCase(result);feedback.textContent='';
+   }catch(error){feedback.textContent=error.message||'Case not found.';}
+ }
+ form.addEventListener('submit',event=>{event.preventDefault();loadCase(input.value);});
+ const refresh=async()=>{
+   try{
+     const result=await call({action:'list_notifications'});
+     const rows=result.notifications||[];
+     appText('admin-notification-count',String(rows.filter(n=>!n.read_at).length));
+     notices.replaceChildren();
+     for(const n of rows){
+       const line=document.createElement('div');line.className='app-item';
+       const info=document.createElement('div');
+       const title=document.createElement('strong');title.textContent=n.title;
+       const when=document.createElement('small');when.textContent=new Date(n.created_at).toLocaleString()+(n.read_at?' · Read':' · Unread');
+       info.append(title,when);
+       const actions=document.createElement('div');actions.className='app-item-right';
+       if(n.case_number){
+         actions.append(makeAction('Open Case','listing-secondary',()=>loadCase(n.case_number)));
+       }
+       if(!n.read_at){
+         const mark=makeAction('Mark Read','listing-secondary',async()=>{
+           mark.disabled=true;
+           try{await call({action:'mark_notification_read',notification_id:n.id});await refresh();}
+           catch{mark.disabled=false;}
+         });actions.append(mark);
+       }
+       line.append(info,actions);notices.append(line);
+     }
+     if(!rows.length)notices.textContent='No notifications.';
+   }catch{notices.textContent='Could not load notifications.';}
+ };
+ document.getElementById('admin-refresh-notifications')?.addEventListener('click',refresh);
+ refresh();
+}
+
 async function initializeAdminOperations(user) {
   const access=document.getElementById('admin-access-state');
   const {data:role,error:roleError}=await withTimeout(supabase.from('case_administrators').select('user_id').eq('user_id',user.id).maybeSingle());
   const nav=document.getElementById('admin-nav');
   if(role&&!roleError&&nav)nav.hidden=false;
   if(roleError||!role){if(access)access.textContent='Administrator access required.';return;}
+  initializeAdminCaseTools();
   const load=async()=>{
     const {data,error}=await supabase.functions.invoke('case-admin',{method:'POST',body:{action:'list'}});
     if(error||!data){if(access)access.textContent='Could not load administrator queue.';return;}
@@ -1389,7 +1532,8 @@ async function initializeAdminOperations(user) {
 
     displayItems('admin-cases-list',cases,'No customer cases yet.',c=>{
       const person=people.get(c.user_id);
-      return buildRow(person?[person.first_name,person.last_name].filter(Boolean).join(' '):'Customer',
+      return buildRow((c.case_number?'Case '+c.case_number+' · ':'')+
+        (person?[person.first_name,person.last_name].filter(Boolean).join(' '):'Customer'),
         formatDate(c.created_at)+' · '+tasks.filter(t=>t.case_id===c.id).length+' sites · '+c.payment_status+
           (authorizationMap.get(c.authorization_id)?.revoked_at?' · authorization revoked':''),
         c.status);
