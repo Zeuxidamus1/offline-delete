@@ -27,8 +27,8 @@ test('browser sends successful sign-ins and confirmations to dashboard',()=>{
 test('new subscription checkout stays disabled while legacy paid cases remain supported',()=>{
  const client=read('pages/auth.js');
  const checkout=read('supabase/functions/case-checkout/index.ts');
- assert.ok(client.includes("service_type:'basic_10',price_cents:2499"));
- assert.ok(client.includes("No case number is issued until payment is confirmed."));
+ assert.ok(client.includes('form.hidden=true; // Legacy one-time order intake must not create new monthly cases.'));
+ assert.ok(client.includes("A case number is issued after verification"));
  assert.ok(client.includes("if(intake)intake.hidden=true;"));
  assert.ok(client.includes("Enrollment is not open yet."));
  assert.ok(checkout.includes('BASIC10_FULFILLMENT_APPROVED'));
