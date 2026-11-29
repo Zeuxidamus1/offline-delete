@@ -46,3 +46,17 @@ test('provider procedures are admin-only and receipts are gated on server',()=>{
   assert.ok(block.includes('The provider submission channel is unverified'));
   assert.ok(block.indexOf('The provider submission channel is unverified')<block.indexOf('delivery_status:"submitted"'));
 });
+
+test('first ten provider guides are admin-only, source-linked, and do not authorize automatic submission',()=>{
+ const priority=['whitepages','truepeoplesearch','fastpeoplesearch','familytreenow','nuwber',
+   'clustrmaps','cocofinder','thatsthem','usphonebook','veripages'];
+ for(const slug of priority){
+   const guide=getProviderProcedure(slug);
+   assert.ok(guide,slug);
+   assert.ok(guide.source.startsWith('https://'),slug);
+   assert.ok(guide.steps.length>=4,slug);
+   assert.match(guide.steps.join(' ').toLowerCase(),/verif|confirm|check|record/,slug);
+ }
+ assert.match(getProviderProcedure('clustrmaps').customerStep,/offline|unavailable/i);
+ assert.equal(canRecordManualSubmission({accepted_channel:'unverified',reviewed_at:new Date().toISOString()}),false);
+});
