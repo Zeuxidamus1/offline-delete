@@ -138,3 +138,20 @@ test('public domain root displays homepage and an in-page sign in and signup car
  assert.ok(client.includes("go(dashboard)"));
  assert.ok(client.includes("document.querySelectorAll('[data-auth-only]')"));
 });
+
+test('custom removals have customer intake, paid authorization and admin review',()=>{
+ const html=read('build-pages.mjs');
+ const ui=read('pages/auth.js');
+ const api=read('supabase/functions/case-admin/index.ts');
+ for(const id of ['custom-removal-form','custom-case-select','custom-removal-list','admin-custom-list']){
+  assert.ok(html.includes(id),id);
+ }
+ assert.ok(ui.includes("submit_custom_removal_link"));
+ assert.ok(ui.includes("custom_removal_requests"));
+ assert.ok(ui.includes("update_custom_request"));
+ assert.ok(ui.includes("verification_reference"));
+ assert.ok(api.includes('caseRow.payment_status!=="paid"'));
+ assert.ok(api.includes('Authorization revoked'));
+ assert.ok(api.includes('Removal verification evidence is required'));
+ assert.ok(api.includes('An actual submission reference is required'));
+});
