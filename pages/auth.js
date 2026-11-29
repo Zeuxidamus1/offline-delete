@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { checkoutRecordId, candidateProfileLink, profileLink } from './whitepages-links.js';
-import { getProviderProcedure, canRecordManualSubmission } from './provider-procedures.js';
+import { getProviderProcedure, canRecordManualSubmission, providerTaskGuidance } from './provider-procedures.js';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: {
@@ -1639,6 +1639,25 @@ async function initializeAdminOperations(user) {
       const channel=channelMap.get(task.site_slug);
       const meta=document.createElement('small');meta.textContent=(caseRow?.payment_status||'not_configured')+' · '+task.status+
         (letter?' · '+letter.delivery_status.replaceAll('_',' '):'')+(followup?' · Follow-up '+formatDate(followup.due_at)+' ('+followup.status+')':'')+(revoked?' · authorization revoked':'');
+      const guidance=providerTaskGuidance(task.site_slug,channel,letter?.delivery_status,paid,revoked);
+      const nextAction=document.createElement('div');nextAction.className='provider-research-entry';
+      const nextHeading=document.createElement('strong');nextHeading.textContent='Next action: '+guidance.headline;
+      const nextDescription=document.createElement('p');nextDescription.textContent=guidance.detail;
+      const nextCustomer=document.createElement('p');
+      if(guidance.customerStep)nextCustomer.textContent='Verification requirements: '+guidance.customerStep;
+      nextAction.append(nextHeading,nextDescription);
+      if(guidance.customerStep)nextAction.append(nextCustomer);
+      if(guidance.instructionsUrl){
+        try{
+          const url=new URL(guidance.instructionsUrl);
+          if(url.protocol==='https:'&&!url.username&&!url.password){
+            const guideLink=document.createElement('a');
+            guideLink.href=url.href;guideLink.target='_blank';guideLink.rel='noopener noreferrer';
+            guideLink.textContent=guidance.approved?'Open reviewed provider route':'View provider instructions (not approved for submission)';
+            nextAction.append(guideLink);
+          }
+        }catch{}
+      }
       const row=document.createElement('div');row.className='admin-task-controls';
       const select=document.createElement('select');
       for(const v of ['research_needed','manual_action','ready_to_send','customer_action','unable_to_verify','not_found']){
@@ -1702,7 +1721,7 @@ async function initializeAdminOperations(user) {
         if(!paid||revoked)review.disabled=true;
         row.append(review);
       }
-      item.append(title,meta,row);
+      item.append(title,meta,nextAction,row);
       const procedure=document.createElement('details');
       procedure.className='provider-channel-editor';
       const procedureTitle=document.createElement('summary');procedureTitle.textContent='Manual provider procedure';
