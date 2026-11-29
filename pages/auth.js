@@ -980,7 +980,7 @@ const managedConsentStatement = 'I authorize Privacyducks to locate records and 
 
 async function initializeManagedCases(user) {
   const [profiles,casesResponse,authorizationsResponse,sitesResponse]=await Promise.all([
-    withTimeout(supabase.from('customer_profiles').select('first_name,last_name,consent_to_search').eq('user_id',user.id).maybeSingle()),
+    withTimeout(supabase.from('customer_profiles').select('first_name,last_name,consent_to_search,customer_number').eq('user_id',user.id).maybeSingle()),
     withTimeout(supabase.from('removal_cases').select('id,case_number,service_type,status,payment_status,price_cents,authorization_id,created_at,paid_at').eq('user_id',user.id).order('created_at',{ascending:false})),
     withTimeout(supabase.from('customer_authorizations').select('id,signed_name,signed_at,revoked_at').eq('user_id',user.id).order('signed_at',{ascending:false})),
     withTimeout(supabase.from('supported_sites').select('name,slug,search_url').order('name'))
@@ -991,6 +991,7 @@ async function initializeManagedCases(user) {
     return;
   }
   const profile=profiles.data;
+  appText('managed-customer-number',profile?.customer_number?'Customer number: '+profile.customer_number:'Customer number issued when you complete your profile.');
   const cases=casesResponse.data||[];
   const authorizations=authorizationsResponse.data||[];
   const sites=sitesResponse.data||[];
