@@ -1337,8 +1337,9 @@ async function initializeAdminOperations(user) {
     const search=document.getElementById('provider-search');
     const category=document.getElementById('provider-category');
     const filterStatus=document.getElementById('provider-status');
+    const wave=document.getElementById('provider-wave');
     const more=document.getElementById('admin-provider-more');
-    if(!root||!feedback||!search||!category||!filterStatus||!more)return;
+    if(!root||!feedback||!search||!category||!filterStatus||!wave||!more)return;
     const {data,error}=await withTimeout(supabase.functions.invoke('case-admin',{
       method:'POST',body:{action:'list_provider_research'}
     }),20000).catch(()=>({data:null,error:true}));
@@ -1346,7 +1347,11 @@ async function initializeAdminOperations(user) {
       feedback.textContent='Research catalog could not be loaded.';return;
     }
     const items=data.items;
-    appText('admin-provider-total',String(items.length));
+    const people=items.filter(x=>x.source_category==='People Search Site');
+    appText('admin-provider-total',String(people.length));
+    for(const priority of [1,2,3,9]){
+      appText('provider-wave-'+priority,String(items.filter(x=>Number(x.priority_wave)===priority).length));
+    }
     let pageSize=30;
     const statuses=['pending_review','website_verified','removal_channel_verified','inaccessible','not_applicable'];
     const renderRows=()=>{
@@ -1354,16 +1359,27 @@ async function initializeAdminOperations(user) {
       const matches=items.filter(item=>
         (!term||(item.provider_name+' '+item.canonical_hostname).toLowerCase().includes(term))&&
         (!category.value||item.source_category===category.value)&&
+        (!wave.value||Number(item.priority_wave)===Number(wave.value))&&
         (!filterStatus.value||item.review_status===filterStatus.value)
       );
-      feedback.textContent=matches.length+' matching candidates · '+items.filter(x=>x.review_status!=='pending_review').length+' reviewed of '+items.length+'. Not added to scans.';
+      const reviewedPeople=people.filter(x=>x.review_status!=='pending_review').length;
+      feedback.textContent=matches.length+' entries shown · '+reviewedPeople+' of '+people.length+
+        ' people-search entries reviewed · '+new Set(people.map(x=>x.canonical_hostname)).size+
+        ' unique people-search domains. Not added to scans.';
       root.replaceChildren();
       for(const item of matches.slice(0,pageSize)){
         const card=document.createElement('div');card.className='provider-research-entry';
         const top=document.createElement('div');top.className='provider-research-title';
         const title=document.createElement('strong');title.textContent=item.provider_name;
         const categoryTag=document.createElement('span');categoryTag.className='app-pill';categoryTag.textContent=item.source_category;
-        top.append(title,categoryTag);
+        const waveTag=document.createElement('span');waveTag.className='app-pill';
+        const waveNames={1:'Current target',2:'New priority',3:'Research queue',9:'Backlog'};
+        waveTag.textContent=waveNames[Number(item.priority_wave)]||'Backlog';
+        top.append(title,waveTag,categoryTag);
+        if(item.duplicate_of_source_row){
+          const duplicate=document.createElement('small');duplicate.textContent='Same domain as source #'+item.duplicate_of_source_row;
+          top.append(duplicate);
+        }
         const link=document.createElement('a');
         link.textContent=item.canonical_hostname;
         link.rel='noopener noreferrer';link.target='_blank';
@@ -1406,7 +1422,7 @@ async function initializeAdminOperations(user) {
       }
       more.hidden=matches.length<=pageSize;
     };
-    for(const control of [search,category,filterStatus]){
+    for(const control of [search,category,wave,filterStatus]){
       control.addEventListener(control===search?'input':'change',()=>{
         pageSize=30;renderRows();
       });
