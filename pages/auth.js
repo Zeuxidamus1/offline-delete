@@ -873,8 +873,6 @@ async function initializeCustomerDashboard(user) {
  const needsAction=tasks.filter(t=>paid.some(c=>c.id===t.case_id)&&t.status==='customer_action').length;
  const customerNumber=profile?.customer_number||null;
  appText('profile-greeting',profile?.first_name?'Welcome, '+profile.first_name:'');
- appText('dashboard-customer-number',customerNumber?'Customer '+customerNumber:'Customer number pending');
- appText('dashboard-account-status',activeCase?'Case in progress':!complete?'Setup in progress':activeMembership?'Subscription active':'Setup not finished');
  appText('dashboard-summary-customer',customerNumber||'Assigned after profile setup');
  appText('dashboard-summary-plan',membershipRes.error?'Unavailable':planName||'Not selected');
  appText('dashboard-summary-subscription',subscriptionStatus);
