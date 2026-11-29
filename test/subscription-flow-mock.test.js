@@ -24,7 +24,9 @@ function scene(){
   customer_plan_selections:[{user_id:USER,plan_code:'basic_monthly'}],
   customer_profiles:[{user_id:USER,first_name:'Test',last_name:'Customer',consent_to_search:true}],
   customer_memberships:[],subscription_checkout_attempts:[],
-  subscription_refund_requests:[],subscription_billing_events:[],subscription_cases:[]
+  subscription_refund_requests:[],subscription_billing_events:[],subscription_cases:[],
+  subscription_authorizations:[],subscription_site_tasks:[],subscription_custom_requests:[],
+  supported_sites:[],case_administrators:[]
  };
  let refundPosts=0,checkoutPosts=0,subDeletes=0,refundReadStatus='succeeded',frozen=0;
  const now=Math.floor(Date.now()/1000);
@@ -62,6 +64,10 @@ function scene(){
     for(const item of batch){
      if(table==='subscription_refund_requests'&&
        rows.some(r=>r.stripe_invoice_id===item.stripe_invoice_id))
+      return {data:null,error:{code:'23505'}};
+     if(table==='subscription_custom_requests'&&rows.some(r=>r.case_id===item.case_id&&
+       (r.listing_url===item.listing_url||
+         r.billing_period_start===item.billing_period_start&&r.slot===item.slot)))
       return {data:null,error:{code:'23505'}};
      rows.push({id:'row_'+(rows.length+1),requested_at:new Date().toISOString(),...clone(item)});
     }
@@ -513,4 +519,143 @@ test('refund eligibility survives prior cancellation made during the renewal win
  assert.equal(result.body.refund_status,'succeeded');
  assert.equal(ctx.refundPosts,1);
  assert.equal(ctx.subDeletes,0,'already canceled must not be canceled again');
+});
+
+
+function seedMonthlyCase(ctx,plan='plus_monthly',status='active'){
+ const caseId='00000000-0000-4000-8000-000000000123';
+ const now=Math.floor(Date.now()/1000);
+ ctx.stripeSub.status='active';
+ ctx.stripeSub.metadata.plan_code=plan;
+ ctx.stripeSub.items.data[0].price.id=plan==='plus_monthly'?'price_plus_test':'price_basic_test';
+ ctx.stripeSub.current_period_start=now-DAY;
+ ctx.stripeSub.current_period_end=now+29*DAY;
+ ctx.data.customer_memberships.push({id:'member_test',user_id:USER,plan_code:plan,status:'active',
+  stripe_customer_id:'cus_test',stripe_subscription_id:'sub_test',created_at:new Date().toISOString()});
+ ctx.data.subscription_authorizations.push({id:'auth_test',membership_id:'member_test',
+  user_id:USER,signed_at:new Date().toISOString(),revoked_at:null});
+ ctx.data.subscription_cases.push({id:caseId,user_id:USER,authorization_id:'auth_test',
+  membership_id:'member_test',case_number:'26-000001',status,created_at:new Date().toISOString()});
+ return caseId;
+}
+
+test('monthly fulfillment returns empty customer data and rejects unauthorized administrators',async()=>{
+ const ctx=scene(),handler=await loadEdge('subscription-fulfillment',ctx);
+ const customer=await call(handler,'GET');
+ assert.equal(customer.status,200);
+ assert.deepEqual(customer.body.cases,[]);
+ assert.deepEqual(customer.body.tasks,[]);
+ assert.deepEqual(customer.body.custom_requests,[]);
+ const forbidden=await call(handler,'POST',{action:'admin_list'});
+ assert.equal(forbidden.status,403);
+ const invalid=await call(handler,'GET',undefined,{Authorization:'Bearer invalid'});
+ assert.equal(invalid.status,401);
+ assert.equal(ctx.refundPosts,0);
+});
+
+test('monthly fulfillment never activates provider work with approval flags closed',async()=>{
+ const ctx=scene(),caseId=seedMonthlyCase(ctx);
+ ctx.data.case_administrators.push({user_id:USER});
+ const handler=await loadEdge('subscription-fulfillment',ctx);
+ const result=await call(handler,'POST',{action:'activate_case',case_id:caseId});
+ assert.equal(result.status,503);
+ assert.equal(ctx.data.subscription_site_tasks.length,0);
+ assert.equal(ctx.data.subscription_cases[0].status,'active');
+});
+
+test('unverified provider catalog cannot generate monthly tasks, even with switch open',async()=>{
+ const ctx=scene(),caseId=seedMonthlyCase(ctx,'basic_monthly','awaiting_review');
+ ctx.data.case_administrators.push({user_id:USER});
+ ctx.data.supported_sites.push({slug:'unverified-provider',integration_status:'review_pending',terms_reviewed:false});
+ const previous=env.SUBSCRIPTION_FULFILLMENT_ENABLED;
+ env.SUBSCRIPTION_FULFILLMENT_ENABLED='true';
+ try{
+  const handler=await loadEdge('subscription-fulfillment',ctx);
+  const result=await call(handler,'POST',{action:'activate_case',case_id:caseId});
+  assert.equal(result.status,409);
+  assert.equal(ctx.data.subscription_site_tasks.length,0);
+  assert.equal(ctx.data.subscription_cases[0].status,'awaiting_review');
+ }finally{env.SUBSCRIPTION_FULFILLMENT_ENABLED=previous;}
+});
+
+test('approved providers make idempotent monthly tasks after paid authorization',async()=>{
+ const ctx=scene(),caseId=seedMonthlyCase(ctx,'basic_monthly','awaiting_review');
+ ctx.data.case_administrators.push({user_id:USER});
+ ctx.data.supported_sites.push(
+  {slug:'official-provider',integration_status:'verified',terms_reviewed:true},
+  {slug:'unreviewed-provider',integration_status:'review_pending',terms_reviewed:false}
+ );
+ const previous=env.SUBSCRIPTION_FULFILLMENT_ENABLED;
+ env.SUBSCRIPTION_FULFILLMENT_ENABLED='true';
+ try{
+  const handler=await loadEdge('subscription-fulfillment',ctx);
+  const result=await call(handler,'POST',{action:'activate_case',case_id:caseId});
+  assert.equal(result.status,200);
+  assert.equal(result.body.activated,true);
+  assert.equal(result.body.approved_providers,1);
+  assert.equal(ctx.data.subscription_site_tasks.length,1);
+  assert.equal(ctx.data.subscription_site_tasks[0].site_slug,'official-provider');
+  assert.equal(ctx.data.subscription_cases[0].status,'active');
+  const repeat=await call(handler,'POST',{action:'activate_case',case_id:caseId});
+  assert.equal(repeat.body.already_active,true);
+  assert.equal(ctx.data.subscription_site_tasks.length,1);
+ }finally{env.SUBSCRIPTION_FULFILLMENT_ENABLED=previous;}
+});
+
+test('five Plus URL reviews are enforced per verified Stripe billing period',async()=>{
+ const ctx=scene(),caseId=seedMonthlyCase(ctx,'plus_monthly','active');
+ const previous=env.SUBSCRIPTION_CUSTOM_REVIEWS_ENABLED;
+ env.SUBSCRIPTION_CUSTOM_REVIEWS_ENABLED='true';
+ try{
+  const handler=await loadEdge('subscription-fulfillment',ctx);
+  for(let i=1;i<=5;i++){
+   const r=await call(handler,'POST',{action:'submit_custom',case_id:caseId,
+    listing_url:'https://example.com/person/'+i,site_name:'Example Provider'});
+   assert.equal(r.status,200,'request '+i+': '+JSON.stringify(r.body));
+   assert.equal(r.body.status,'review_needed');
+  }
+  assert.equal(ctx.data.subscription_custom_requests.length,5);
+  const refused=await call(handler,'POST',{action:'submit_custom',case_id:caseId,
+    listing_url:'https://example.com/person/6',site_name:'Example Provider'});
+  assert.equal(refused.status,409);
+  assert.equal(ctx.data.subscription_custom_requests.length,5);
+  assert.equal(ctx.refundPosts,0);
+ }finally{env.SUBSCRIPTION_CUSTOM_REVIEWS_ENABLED=previous;}
+});
+
+test('Basic cannot submit Plus URLs even if the independent review gate is enabled',async()=>{
+ const ctx=scene(),caseId=seedMonthlyCase(ctx,'basic_monthly','active');
+ const previous=env.SUBSCRIPTION_CUSTOM_REVIEWS_ENABLED;
+ env.SUBSCRIPTION_CUSTOM_REVIEWS_ENABLED='true';
+ try{
+  const handler=await loadEdge('subscription-fulfillment',ctx);
+  const result=await call(handler,'POST',{action:'submit_custom',case_id:caseId,
+   listing_url:'https://example.com/person/1',site_name:'Example Provider'});
+  assert.equal(result.status,403);
+  assert.equal(ctx.data.subscription_custom_requests.length,0);
+ }finally{env.SUBSCRIPTION_CUSTOM_REVIEWS_ENABLED=previous;}
+});
+
+test('staff may not claim a removal without submission and independent verification references',async()=>{
+ const ctx=scene(),caseId=seedMonthlyCase(ctx);
+ ctx.data.case_administrators.push({user_id:USER});
+ ctx.data.subscription_site_tasks.push({id:'00000000-0000-4000-8000-000000000456',
+  case_id:caseId,user_id:USER,site_slug:'official-provider',status:'research_needed'});
+ const previous=env.SUBSCRIPTION_FULFILLMENT_ENABLED;
+ env.SUBSCRIPTION_FULFILLMENT_ENABLED='true';
+ try{
+  const handler=await loadEdge('subscription-fulfillment',ctx);
+  const record_id=ctx.data.subscription_site_tasks[0].id;
+  const noProof=await call(handler,'POST',{action:'update_task',case_id:caseId,
+   record_id,status:'verified_removed'});
+  assert.equal(noProof.status,409);
+  const submitted=await call(handler,'POST',{action:'update_task',case_id:caseId,
+   record_id,status:'submitted',provider_reference:'Provider receipt 123'});
+  assert.equal(submitted.status,200);
+  const verification=await call(handler,'POST',{action:'update_task',case_id:caseId,
+   record_id,status:'verified_removed',verification_reference:'Independent recheck 456'});
+  assert.equal(verification.status,200);
+  assert.equal(ctx.data.subscription_site_tasks[0].status,'verified_removed');
+  assert.ok(ctx.data.subscription_site_tasks[0].verified_at);
+ }finally{env.SUBSCRIPTION_FULFILLMENT_ENABLED=previous;}
 });
