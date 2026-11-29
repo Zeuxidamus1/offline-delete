@@ -131,7 +131,7 @@ test('public domain root displays homepage and an in-page sign in and signup car
  assert.ok(build.includes('home-signup-tab'));
  assert.ok(build.includes('home-auth-submit'));
  assert.ok(build.includes('privacy-process-list'));
- assert.ok(client.includes("page === 'home' && !user"));
+ assert.ok(client.includes("(page === 'home' || page === 'why') && !user"));
  assert.ok(client.includes("page === 'home' && homeAuthMode === 'signup'"));
  assert.ok(client.includes("auth.signInWithPassword(credentials)"));
  assert.ok(client.includes("auth.signUp({ ...credentials"));
