@@ -35,6 +35,7 @@ function scene(){
   metadata:{user_id:USER,plan_code:'basic_monthly'},status:'active',cancel_at_period_end:false,
   canceled_at:null,current_period_end:now+28*DAY,
   items:{data:[{quantity:1,price:{id:'price_basic_test'}}]},latest_invoice:invoice};
+ const invoices=[invoice];
  const sessions=new Map();
  const requests=[];
  const clone=x=>structuredClone(x);
@@ -138,7 +139,7 @@ function scene(){
   }
   if(path==='/v1/test_helpers/test_clocks/clock_test')return response({
     id:'clock_test',frozen_time:frozen,status:'ready'});
-  if(path==='/v1/invoices')return response({data:[invoice],has_more:false});
+  if(path==='/v1/invoices')return response({data:invoices,has_more:false});
   if(path==='/v1/invoice_payments')
    return response({data:[{status:'paid',payment:{type:'payment_intent',
     payment_intent:'pi_test'}}],has_more:false});
@@ -155,7 +156,7 @@ function scene(){
     status:refundReadStatus,metadata:{invoice_id:'in_test',subscription_id:'sub_test'}});
   throw Error('Unexpected simulated Stripe request: '+method+' '+path);
  }
- return {data,invoice,stripeSub,sessions,createClient,fakeFetch,requests,
+ return {data,invoice,invoices,stripeSub,sessions,createClient,fakeFetch,requests,
   get refundPosts(){return refundPosts},get checkoutPosts(){return checkoutPosts},
   get subDeletes(){return subDeletes},setRefundReadStatus(value){refundReadStatus=value;},
   setTestClock(time){frozen=time;stripeSub.test_clock='clock_test';}};
@@ -438,4 +439,78 @@ test('internal service may examine email queue but missing sender leaves it unse
  assert.equal(result.body.configured,false);
  assert.equal(result.body.sent,0);
  assert.equal(ctx.requests.length,0);
+});
+
+
+test('simulated Stripe clock enforces exact 30-day first-payment refund boundary',async()=>{
+ const clockTime=Math.floor(Date.now()/1000)+50*DAY;
+ for(const secondsPast of [30*DAY,30*DAY+1]){
+  const ctx=scene();
+  ctx.setTestClock(clockTime);
+  ctx.invoice.status_transitions.paid_at=clockTime-secondsPast;
+  ctx.data.customer_memberships.push({id:'member_test',user_id:USER,status:'active',
+   stripe_subscription_id:'sub_test',stripe_customer_id:'cus_test',created_at:new Date().toISOString()});
+  const handler=await loadEdge('subscription-cancel',ctx);
+  const result=await call(handler,'POST',{});
+  assert.equal(result.status,200);
+  assert.equal(result.body.refund_status,secondsPast===30*DAY?'succeeded':'not_eligible');
+  assert.equal(ctx.refundPosts,secondsPast===30*DAY?1:0);
+  assert.equal(ctx.subDeletes,secondsPast===30*DAY?1:0);
+ }
+});
+
+test('simulated Stripe clock enforces exact five-day renewal refund boundary',async()=>{
+ const clockTime=Math.floor(Date.now()/1000)+50*DAY;
+ for(const secondsPast of [5*DAY,5*DAY+1]){
+  const ctx=scene();
+  ctx.setTestClock(clockTime);
+  ctx.invoice.billing_reason='subscription_cycle';
+  ctx.invoice.status_transitions.paid_at=clockTime-secondsPast;
+  ctx.data.customer_memberships.push({id:'member_test',user_id:USER,status:'active',
+   stripe_subscription_id:'sub_test',stripe_customer_id:'cus_test',created_at:new Date().toISOString()});
+  const handler=await loadEdge('subscription-cancel',ctx);
+  const result=await call(handler,'POST',{});
+  assert.equal(result.status,200);
+  assert.equal(result.body.refund_status,secondsPast===5*DAY?'succeeded':'not_eligible');
+  assert.equal(ctx.refundPosts,secondsPast===5*DAY?1:0);
+ }
+});
+
+test('overlapping first and renewal charges are both preserved for staff review',async()=>{
+ const ctx=scene();
+ const clockTime=Math.floor(Date.now()/1000)+50*DAY;
+ ctx.setTestClock(clockTime);
+ ctx.invoice.status_transitions.paid_at=clockTime-29*DAY;
+ ctx.invoices.push({id:'in_renewal',subscription:'sub_test',status:'paid',paid:true,
+  billing_reason:'subscription_cycle',amount_paid:1299,
+  status_transitions:{paid_at:clockTime-DAY},payment_intent:'pi_renewal'});
+ ctx.data.customer_memberships.push({id:'member_test',user_id:USER,status:'active',
+  stripe_subscription_id:'sub_test',stripe_customer_id:'cus_test',created_at:new Date().toISOString()});
+ const handler=await loadEdge('subscription-cancel',ctx);
+ const response=await call(handler,'POST',{});
+ assert.equal(response.status,200);
+ assert.equal(response.body.refund_status,'review_required');
+ assert.equal(ctx.refundPosts,0,'automated refunds must not silently omit one charge');
+ assert.equal(ctx.subDeletes,1);
+ assert.deepEqual(ctx.data.subscription_refund_requests.map(x=>x.stripe_invoice_id).sort(),
+  ['in_renewal','in_test']);
+ assert.ok(ctx.data.subscription_refund_requests.every(x=>x.status==='review_required'));
+});
+
+test('refund eligibility survives prior cancellation made during the renewal window',async()=>{
+ const ctx=scene();
+ const clockTime=Math.floor(Date.now()/1000)+50*DAY;
+ ctx.setTestClock(clockTime);
+ ctx.invoice.billing_reason='subscription_cycle';
+ ctx.invoice.status_transitions.paid_at=clockTime-7*DAY;
+ ctx.stripeSub.status='canceled';
+ ctx.stripeSub.canceled_at=clockTime-4*DAY;
+ ctx.data.customer_memberships.push({id:'member_test',user_id:USER,status:'canceled',
+  stripe_subscription_id:'sub_test',stripe_customer_id:'cus_test',created_at:new Date().toISOString()});
+ const handler=await loadEdge('subscription-cancel',ctx);
+ const result=await call(handler,'POST',{});
+ assert.equal(result.status,200);
+ assert.equal(result.body.refund_status,'succeeded');
+ assert.equal(ctx.refundPosts,1);
+ assert.equal(ctx.subDeletes,0,'already canceled must not be canceled again');
 });
