@@ -29,6 +29,8 @@ test('customer selects only the Basic plan until subscription fulfillment is imp
  const checkout=read('supabase/functions/case-checkout/index.ts');
  assert.ok(client.includes("service_type:'basic_10',price_cents:2499"));
  assert.ok(client.includes("No case number is issued until payment is confirmed."));
+ assert.ok(client.includes('planButton.disabled=!checkoutReady'));
+ assert.ok(client.includes("Enrollment Coming Soon"));
  assert.ok(checkout.includes('BASIC10_FULFILLMENT_APPROVED'));
  assert.ok(checkout.includes('caseRow.service_type!=="basic_10"'));
  assert.ok(checkout.includes('caseRow.price_cents!==2499'));
