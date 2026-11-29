@@ -838,6 +838,12 @@ function initializeRemovalVerification(user,removals,findings,checks) {
   });
 }
 
+// Public-facing customer identifier: preserve the permanent six-digit database value.
+function formatCustomerNumber(value) {
+ const digits=String(value??'');
+ return /^[0-9]{6}$/.test(digits)?'PD-C-'+digits:null;
+}
+
 async function initializeCustomerDashboard(user) {
  const state=document.getElementById('app-status');
  if(state)state.textContent='Loading your dashboard…';
@@ -871,7 +877,7 @@ async function initializeCustomerDashboard(user) {
  const subscriptionStatus=membershipRes.error?'Unavailable':activeMembership?'Active':latestMembership?
   String(latestMembership.status).replaceAll('_',' '):'Not active';
  const needsAction=tasks.filter(t=>paid.some(c=>c.id===t.case_id)&&t.status==='customer_action').length;
- const customerNumber=profile?.customer_number||null;
+ const customerNumber=formatCustomerNumber(profile?.customer_number);
  appText('profile-greeting',profile?.first_name?'Welcome, '+profile.first_name:'');
  appText('dashboard-summary-customer',customerNumber||'Assigned after profile setup');
  appText('dashboard-summary-plan',membershipRes.error?'Unavailable':planName||'Not selected');
@@ -1045,7 +1051,7 @@ async function initializeManagedCases(user) {
     return;
   }
   const profile=profiles.data;
-  appText('managed-customer-number',profile?.customer_number?'Customer number: '+profile.customer_number:'Customer number issued when you complete your profile.');
+  appText('managed-customer-number',formatCustomerNumber(profile?.customer_number)?'Customer number: '+formatCustomerNumber(profile.customer_number):'Customer number issued when you complete your profile.');
   let membership=null;
   // Memberships are service-written by verified billing webhooks. Do not infer
   // subscription entitlement from payment-return URL parameters.
