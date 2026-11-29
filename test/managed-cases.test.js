@@ -237,3 +237,22 @@ test('277 people-search research sources are prioritized before the remaining br
  assert.ok(admin.includes("order(\"priority_wave\",{ascending:true})"));
  assert.ok(admin.includes("duplicate_of_source_row"));
 });
+
+test('private 277-provider research has structured evidence and cannot silently become supported coverage',()=>{
+ const page=read('build-pages.mjs');
+ const js=read('pages/auth.js');
+ const api=read('supabase/functions/case-admin/index.ts');
+ assert.ok(page.includes('id=\\"provider-channel\\"'));
+ assert.ok(page.includes('Removal route research'));
+ assert.ok(js.includes('Record removal route'));
+ assert.ok(js.includes('save_provider_channel'));
+ assert.ok(js.includes('Opt-out route'));
+ assert.ok(js.includes('Evidence source'));
+ assert.ok(js.includes('customer_verification'));
+ assert.ok(js.includes("researchedPeople"));
+ assert.ok(api.includes('provider_optout_research'));
+ assert.ok(api.includes('An official documented provider removal route is required'));
+ assert.ok(api.includes('ready_for_customer_coverage:false'));
+ assert.ok(api.includes('provider_page'));
+ assert.ok(api.includes('provider_correspondence'));
+});
