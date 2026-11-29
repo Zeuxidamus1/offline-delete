@@ -1,5 +1,125 @@
 // Internal manual operations guides. These do not enable scans, submissions, or public coverage.
 export const PROVIDER_PROCEDURES = Object.freeze({
+  "whitepages": Object.freeze({
+    title: "Whitepages",
+    source: "https://www.whitepages.com/suppression-requests",
+    evidence: "https://www.whitepages.com/privacy/consumer-rights",
+    customerStep: "Listing URL and phone verification may be required. A person must complete the verification call; do not automate phone verification.",
+    steps: Object.freeze([
+      "Verify the exact Whitepages listing URL and customer authorization.",
+      "Open the official suppression request form and confirm the displayed identity.",
+      "Complete the required phone verification through the customer or authorized person.",
+      "Save a genuine submission confirmation and schedule a separate listing recheck."
+    ])
+  }),
+  "truepeoplesearch": Object.freeze({
+    title: "TruePeopleSearch",
+    source: "https://www.truepeoplesearch.com/removal",
+    evidence: "https://www.truepeoplesearch.com/",
+    customerStep: "A CAPTCHA and emailed confirmation link may be required; use an address approved for the request and complete verification legitimately.",
+    steps: Object.freeze([
+      "Validate the matching public profile and authorization.",
+      "Use the official removal flow, including any authorization representation and CAPTCHA.",
+      "Complete the email verification link through its intended recipient.",
+      "Retain actual acknowledgment and verify the listing separately."
+    ])
+  }),
+  "fastpeoplesearch": Object.freeze({
+    title: "FastPeopleSearch",
+    source: "https://www.fastpeoplesearch.com/optout",
+    evidence: "https://www.fastpeoplesearch.com/",
+    customerStep: "The current opt-out begins with an email verification link and CAPTCHA. Do not bypass either requirement.",
+    steps: Object.freeze([
+      "Identify the correct public record and authorized requester.",
+      "Use the current provider opt-out form, not an unverified support email.",
+      "Complete the provider email link and any human verification.",
+      "Record the actual receipt and independently confirm eventual suppression."
+    ])
+  }),
+  "familytreenow": Object.freeze({
+    title: "FamilyTreeNow",
+    source: "https://www.familytreenow.com/optout",
+    evidence: "https://www.familytreenow.com/privacy",
+    customerStep: "The official form can require a CAPTCHA or other human verification. Check the live page; an automated reader may be blocked.",
+    steps: Object.freeze([
+      "Check that the indexed listing is the customer's own record.",
+      "Open the official opt-out form and inspect current eligibility and agent rules.",
+      "Have the authorized person complete any CAPTCHA or verification steps.",
+      "Log only a genuine acknowledgment; recheck because records may reappear."
+    ])
+  }),
+  "nuwber": Object.freeze({
+    title: "Nuwber",
+    source: "https://nuwber.com/removal/link",
+    evidence: "https://nuwber.com/privacy",
+    customerStep: "The process starts with a specific public profile URL and may require email confirmation; live pages can block automated access.",
+    steps: Object.freeze([
+      "Find the correct Nuwber person profile and copy its exact URL.",
+      "Open the official removal link and check current submission requirements.",
+      "Complete any emailed verification through an authorized mailbox.",
+      "Document the provider's actual response; recheck the public URL."
+    ])
+  }),
+  "clustrmaps": Object.freeze({
+    title: "ClustrMaps",
+    source: "https://clustrmaps.com/bl/opt-out",
+    evidence: "https://clustrmaps.com/bl/policy",
+    customerStep: "The provider domain was reported offline in November 2026. Treat the route as unavailable until directly checked; do not claim a submission.",
+    steps: Object.freeze([
+      "Check whether the official ClustrMaps website currently resolves and offers a real removal form.",
+      "If unavailable, record site unavailable; do not invent a submission or use speculative addresses.",
+      "If restored, establish current agent eligibility, exact record URL, and verification requirements.",
+      "Record only a real provider confirmation and separately verify removal."
+    ])
+  }),
+  "cocofinder": Object.freeze({
+    title: "CocoFinder",
+    source: "https://cocofinder.com/remove-my-info",
+    evidence: "https://cocofinder.com/privacy",
+    customerStep: "The removal form may lead to a hosted external form and may require a Google session. The support email is an unverified candidate for agent automation.",
+    steps: Object.freeze([
+      "Find the exact listing URL and confirm the customer's authorization.",
+      "Open the official Remove My Info page and follow its current linked form.",
+      "Confirm whether an authorized agent may submit and complete any verification legitimately.",
+      "Keep the real submission receipt; email alone is not evidence of deletion."
+    ])
+  }),
+  "thatsthem": Object.freeze({
+    title: "That's Them",
+    source: "https://thatsthem.com/optout",
+    evidence: "https://thatsthem.com/",
+    customerStep: "Use the provider's opt-out form. Confirm its current agent policy before submitting for a customer.",
+    steps: Object.freeze([
+      "Identify and verify the customer's exact That's Them listing.",
+      "Open the official opt-out route and check current identity and agent conditions.",
+      "Submit only if an authorized agent is permitted and the form can be completed as required.",
+      "Record the real request outcome, then revisit the listing URL to verify."
+    ])
+  }),
+  "usphonebook": Object.freeze({
+    title: "USPhoneBook",
+    source: "https://www.usphonebook.com/removal",
+    evidence: "https://www.usphonebook.com/",
+    customerStep: "The form requires email confirmation and CAPTCHA; any link may expire after 24 hours. Never mark suppression complete solely from its submission.",
+    steps: Object.freeze([
+      "Verify the correct record and authorization for this individual.",
+      "Open the official removal form and complete its requester identity and CAPTCHA fields.",
+      "Have the intended email recipient open the verification link and finish the provider flow.",
+      "Capture the in-progress and processed notices if received; separately verify the listing."
+    ])
+  }),
+  "veripages": Object.freeze({
+    title: "Veripages",
+    source: "https://veripages.com/inner/control-privacy",
+    evidence: "https://veripages.com/",
+    customerStep: "The provider removal form appears to require profile URL, name, and email verification. Alternative URLs are reported; confirm the live official route.",
+    steps: Object.freeze([
+      "Check the current Veripages official privacy removal form and exact record URL.",
+      "Confirm whether the customer's authorized agent may use the route.",
+      "Complete the requested email verification without bypassing challenges.",
+      "Save an authentic response and verify disappearance of the same listing."
+    ])
+  }),
   idcrawl: Object.freeze({
     title: 'IDCrawl',
     source: 'https://www.idcrawl.com/remove-my-information',
