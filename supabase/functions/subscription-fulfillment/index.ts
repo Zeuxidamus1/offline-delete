@@ -66,12 +66,12 @@ Deno.serve(async request=>{
   if(error)throw Error("admin lookup failed");
   return Boolean(data);
  }
- async function verifiedCase(caseId:string,requireActive:boolean){
+ async function verifiedCase(caseId:string,requireActive:boolean,ownerOnly=false){
   if(!/^[0-9a-f-]{36}$/i.test(caseId))return invalid("Invalid case ID");
   const {data:c,error:cError}=await db.from("subscription_cases")
    .select("id,user_id,case_number,authorization_id,membership_id,status")
    .eq("id",caseId).maybeSingle();
-  if(cError||!c)return invalid("Subscription case not found",404);
+  if(cError||!c||ownerOnly&&c.user_id!==user.id)return invalid("Subscription case not found",404);
   const [member,authorization]=await Promise.all([
    db.from("customer_memberships").select("id,user_id,plan_code,status,stripe_customer_id,stripe_subscription_id")
     .eq("id",c.membership_id).eq("user_id",c.user_id).maybeSingle(),
@@ -99,6 +99,9 @@ Deno.serve(async request=>{
      remote?.metadata?.user_id!==c.user_id||remote?.metadata?.plan_code!==m.plan_code||
      remote?.status!=="active"||remote?.latest_invoice?.status!=="paid"||
      remote?.latest_invoice?.paid!==true||
+     remote?.items?.data?.length!==1||remote.items.data[0]?.quantity!==1||
+     remote.items.data[0]?.price?.id!==(m.plan_code==="plus_monthly"?
+       Deno.env.get("STRIPE_PLUS_MONTHLY_PRICE_ID"):Deno.env.get("STRIPE_BASIC_MONTHLY_PRICE_ID"))||
      Boolean(remote?.livemode)!==key.startsWith("sk_live_"))
    return invalid("Current paid subscription could not be verified",403);
   return {c,m,remote};
@@ -130,7 +133,7 @@ Deno.serve(async request=>{
  if(action==="submit_custom"){
   if(!enabled("custom"))return respond({error:"Plus custom URL reviews are not open yet"},503);
   const caseId=trim(input.case_id,36);
-  const ownership=await verifiedCase(caseId,true);
+  const ownership=await verifiedCase(caseId,true,true);
   if("error" in ownership)return respond({error:ownership.error},ownership.status);
   if(ownership.c.user_id!==user.id)return respond({error:"Case not found"},404);
   if(ownership.m.plan_code!=="plus_monthly")return respond({error:"Plus membership is required"},403);
