@@ -842,7 +842,7 @@ async function initializeCustomerDashboard(user) {
  const state=document.getElementById('app-status');
  if(state)state.textContent='Loading dashboard…';
  const [profileRes,casesRes,updatesRes,tasksRes]=await Promise.all([
-  withTimeout(supabase.from('customer_profiles').select('first_name,last_name,consent_to_search,updated_at').eq('user_id',user.id).maybeSingle()).catch(error=>({error})),
+  withTimeout(supabase.from('customer_profiles').select('first_name,last_name,consent_to_search,updated_at,customer_number').eq('user_id',user.id).maybeSingle()).catch(error=>({error})),
   withTimeout(supabase.from('removal_cases').select('id,case_number,service_type,price_cents,created_at,paid_at,status,payment_status').eq('user_id',user.id).order('created_at',{ascending:false}).limit(100)).catch(error=>({error})),
   withTimeout(supabase.from('customer_case_updates').select('case_id,site_slug,status,message,created_at').eq('user_id',user.id).order('created_at',{ascending:false}).limit(25)).catch(error=>({error})),
   withTimeout(supabase.from('case_site_tasks').select('case_id,status').eq('user_id',user.id)).catch(error=>({error}))
@@ -858,6 +858,16 @@ async function initializeCustomerDashboard(user) {
  const tasks=tasksRes.data||[];
  const complete=Boolean(profile?.first_name&&profile?.last_name&&profile?.consent_to_search);
  appText('profile-greeting',profile?.first_name?'Welcome, '+profile.first_name:'');
+ appText('dashboard-customer-number',profile?.customer_number?'Customer number: '+profile.customer_number:'Customer number: Complete My Information to receive yours');
+ const nextDetail=document.getElementById('dashboard-next-step-detail');
+ const nextLink=document.getElementById('dashboard-next-step-link');
+ const nextAction=!complete
+   ?{message:'Complete your private information before starting your removal service.',text:'Complete My Information',url:'./profile.html'}
+   :paid.length
+     ?{message:'Review your existing removal case, provider requests, and any items that require your attention.',text:'View My Cases',url:'./managed.html'}
+     :{message:'Your information is saved. Review the proposed Basic and Plus plans. New subscriptions are not open yet.',text:'View Plans',url:'./managed.html'};
+ if(nextDetail)nextDetail.textContent=nextAction.message;
+ if(nextLink){nextLink.textContent=nextAction.text;nextLink.href=nextAction.url;}
  appText('dashboard-profile-status',complete?'Saved':'Not completed');
  appText('dashboard-cases-count',String(paid.length));
  appText('dashboard-action-count',String(tasks.filter(t=>paid.some(c=>c.id===t.case_id)&&t.status==='customer_action').length));
