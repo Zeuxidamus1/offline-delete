@@ -13,8 +13,68 @@ Deno.serve(async req=>{
  const db=createClient(url,service,{auth:{persistSession:false}});
  const {data:admin,error:adminErr}=await db.from("case_administrators").select("user_id").eq("user_id",user.id).maybeSingle();
  if(adminErr||!admin)return response({error:"Administrator access required"},403);
- let body:{action?:string;task_id?:string;status?:string;note?:string;delivery_reference?:string;reminder_id?:string;custom_id?:string;submission_reference?:string;verification_reference?:string;custom_followup_id?:string;provider_row?:number;provider_review_status?:string;channel_state?:string;method?:string;optout_candidate_url?:string;evidence_url?:string;evidence_basis?:string;agent_support?:string;customer_verification?:string;research_notes?:string};
+ let body:{action?:string;task_id?:string;status?:string;note?:string;delivery_reference?:string;reminder_id?:string;custom_id?:string;submission_reference?:string;verification_reference?:string;custom_followup_id?:string;site_slug?:string;email_submission_status?:string;authorized_agent_status?:string;customer_action?:string;candidate_email?:string;review_notes?:string;provider_row?:number;provider_review_status?:string;channel_state?:string;method?:string;optout_candidate_url?:string;evidence_url?:string;evidence_basis?:string;agent_support?:string;customer_verification?:string;research_notes?:string;evidence_type?:string};
  try{body=await req.json()}catch{return response({error:"Invalid request"},400)}
+ if(body.action==="list_submission_audit"){
+   const [registryResult,auditResult,siteResult,positionsResult]=await Promise.all([
+     db.from("removal_channel_registry").select("site_slug,accepted_channel,submission_url,reviewed_at,automated_delivery_approved"),
+     db.from("provider_submission_audit").select("site_slug,email_submission_status,authorized_agent_status,customer_action,candidate_email,evidence_url,evidence_type,review_notes,reviewed_at,updated_at"),
+     db.from("supported_sites").select("slug,name"),
+     db.from("managed_service_sites").select("site_slug,position").eq("service_type","people_search")
+   ]);
+   if(registryResult.error||auditResult.error||siteResult.error||positionsResult.error)
+     return response({error:"Could not load submission audit"},500);
+   const auditMap=new Map((auditResult.data||[]).map(item=>[item.site_slug,item]));
+   const names=new Map((siteResult.data||[]).map(item=>[item.slug,item.name]));
+   const order=new Map((positionsResult.data||[]).map(item=>[item.site_slug,item.position]));
+   const rows=(registryResult.data||[])
+     .filter(item=>order.has(item.site_slug))
+     .map(item=>({...item,name:names.get(item.site_slug)||item.site_slug,
+       position:order.get(item.site_slug),audit:auditMap.get(item.site_slug)||null}))
+     .sort((a,b)=>a.position-b.position);
+   return response({items:rows});
+ }
+ if(body.action==="save_submission_audit"){
+   const slug=String(body.site_slug||"").trim();
+   const emailStatus=String(body.email_submission_status||"");
+   const agentStatus=String(body.authorized_agent_status||"");
+   const action=String(body.customer_action||"");
+   const basis=String(body.evidence_type||"");
+   const email=String(body.candidate_email||"").trim();
+   const source=String(body.evidence_url||"").trim();
+   const notes=String(body.review_notes||"").trim();
+   const emailValues=["accepted_by_provider","rejected_by_provider","candidate_unverified","unverified"];
+   const agents=["explicitly_supported","conditional_policy","customer_must_complete","not_supported","unverified"];
+   const actions=["email_confirmation","phone_verification","captcha_or_form","customer_form","unknown"];
+   const sources=["provider_policy","provider_correspondence","independent_guide","government_reference","none"];
+   const https=(value:string)=>{try{
+     const u=new URL(value);
+     return u.protocol==="https:"&&!u.username&&!u.password&&!u.hash&&value.length<=1500;
+   }catch{return false}};
+   if(!/^[a-z0-9-]{2,60}$/.test(slug)||!emailValues.includes(emailStatus)||
+     !agents.includes(agentStatus)||!actions.includes(action)||!sources.includes(basis)||
+     notes.length>2000||email.length>254||(email!==""&&!/^[^ @]+@[^ @]+\\.[^ @]+$/.test(email))||
+     (source!==""&&!https(source)))
+     return response({error:"Invalid provider submission audit"},400);
+   if(emailStatus==="accepted_by_provider"&&(!email||!source||
+      !["provider_policy","provider_correspondence"].includes(basis)||notes.length<50))
+     return response({error:"An accepted email route requires direct provider evidence and detailed notes; a third-party email address alone is insufficient"},409);
+   if(emailStatus==="rejected_by_provider"&&!["provider_policy","provider_correspondence"].includes(basis))
+     return response({error:"A provider email rejection must have direct provider evidence"},409);
+   if(["explicitly_supported","not_supported"].includes(agentStatus)&&
+     (!["provider_policy","provider_correspondence"].includes(basis)||notes.length<40))
+     return response({error:"Definitive agent-policy findings require a direct provider source"},409);
+   const {data:current}=await db.from("provider_submission_audit").select("site_slug").eq("site_slug",slug).maybeSingle();
+   if(!current)return response({error:"Provider is not registered"},404);
+   const {data:updated,error}=await db.from("provider_submission_audit").update({
+      email_submission_status:emailStatus,authorized_agent_status:agentStatus,
+      customer_action:action,candidate_email:email||null,evidence_url:source||null,
+      evidence_type:basis,review_notes:notes,reviewed_at:new Date().toISOString(),
+      updated_at:new Date().toISOString()
+   }).eq("site_slug",slug).select("site_slug,email_submission_status,authorized_agent_status,customer_action,candidate_email,evidence_url,evidence_type,review_notes,reviewed_at").single();
+   if(error||!updated)return response({error:"Unable to save provider audit"},500);
+   return response({audit:updated});
+ }
  if(body.action==="list_provider_research"){
    const {data,error}=await db.from("provider_research_catalog")
      .select("source_row,provider_name,website_url,canonical_hostname,source_category,source_regions,review_status,review_notes,reviewed_at,priority_wave,duplicate_of_source_row")
