@@ -85,6 +85,12 @@ test('side-by-side Basic and Plus comparison displays all inclusions and exclusi
  assert.ok(!managed.includes('managed-plan-details'));
  assert.ok(!managed.includes('View Basic'));
  assert.ok(!managed.includes('View Plus'));
+ assert.ok(managed.includes('id="select-basic-plan"'));
+ assert.ok(managed.includes('id="select-plus-plan"'));
+ assert.ok(managed.includes('>Select Basic</button>'));
+ assert.ok(managed.includes('>Select Plus</button>'));
+ assert.ok(managed.includes('id="plan-selection-feedback"'));
+ assert.ok(managed.includes('aria-pressed="false"'));
  assert.equal((managed.match(/class="plan-feature plan-feature-included"/g)||[]).length,11);
  assert.equal((managed.match(/class="plan-feature plan-feature-excluded"/g)||[]).length,5);
  assert.ok(managed.includes('aria-label="Included">✓'));
@@ -109,6 +115,12 @@ test('side-by-side Basic and Plus comparison displays all inclusions and exclusi
  assert.ok(js.includes("function formatCustomerNumber(value)"));
  assert.ok(js.includes("'PD-C-'+digits"));
  assert.ok(js.includes("formatCustomerNumber(profile?.customer_number)"));
+ assert.ok(js.includes(".from('customer_plan_selections')"));
+ assert.ok(js.includes(".upsert({user_id:user.id,plan_code:code"));
+ assert.ok(js.includes("savePlanSelection('basic_monthly')"));
+ assert.ok(js.includes("savePlanSelection('plus_monthly')"));
+ assert.ok(js.includes("Subscription enrollment is not open yet."));
+ assert.ok(!js.includes("from('customer_memberships').upsert"));
 });
 
 test('dashboard renders verified progress, account summary, and real cases only',()=>{
