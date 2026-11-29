@@ -193,6 +193,7 @@ test('public FAQ has dedicated expandable question cards, founder information an
  assert.ok(build.includes("'faq.html': page('faq'"));
  assert.ok(build.includes("const faqItems = ["));
  assert.ok(build.includes("class=\"faq-card\""));
+ assert.ok(build.includes('name="privacyducks-faq"'));
  assert.ok(build.includes("Who owns PrivacyDucks?"));
  assert.ok(build.includes("founded by Jacob Russo"));
  assert.ok(build.includes("a decade of law enforcement experience"));
