@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { checkoutRecordId, candidateProfileLink, profileLink } from './whitepages-links.js';
+import { getProviderProcedure, canRecordManualSubmission } from './provider-procedures.js';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
   auth: {
@@ -1167,6 +1168,75 @@ async function initializeAdminOperations(user) {
     const visibleCaseIds=new Set(cases.map(item=>item.id));
     const tasks=(data.tasks||[]).filter(task=>visibleCaseIds.has(task.case_id));
     const people=new Map((data.customers||[]).map(x=>[x.user_id,x])),sourceMap=new Map((data.sites||[]).map(x=>[x.slug,x])),authorizationMap=new Map((data.authorizations||[]).map(x=>[x.id,x])),letterMap=new Map((data.correspondence||[]).map(x=>[x.task_id,x])),channelMap=new Map((data.channels||[]).map(x=>[x.site_slug,x])),followupMap=new Map((data.followups||[]).map(x=>[x.case_id+'|'+x.site_slug,x]));
+    // Admin-only procedure library: provider evidence does not imply automated fulfillment.
+    const procedurePanel=document.getElementById('admin-procedure-detail');
+    const procedureSelect=document.getElementById('admin-procedure-site');
+    function procedureCard(slug,channel) {
+      const guide=getProviderProcedure(slug);
+      const wrapper=document.createElement('div');
+      wrapper.className='provider-research-entry';
+      const status=document.createElement('p');
+      const documented=canRecordManualSubmission(channel);
+      status.textContent=documented
+        ? 'Provider route documented. Manual processing and customer verification may still be required.'
+        : 'No approved submission channel yet. Research this provider before processing a customer request.';
+      wrapper.append(status);
+      if(guide?.customerStep){
+        const warning=document.createElement('p');
+        warning.textContent='Customer action: '+guide.customerStep;
+        wrapper.append(warning);
+      }
+      const route=guide?.source || (documented?channel?.submission_url:null);
+      if(route) {
+        try {
+          const u=new URL(route);
+          if(u.protocol==='https:'){
+            const link=document.createElement('a');
+            link.href=u.href;link.target='_blank';link.rel='noopener noreferrer';
+            link.textContent='Open provider removal instructions';
+            wrapper.append(link);
+          }
+        } catch {}
+      }
+      if(guide?.evidence){
+        const proof=document.createElement('a');proof.href=guide.evidence;
+        proof.target='_blank';proof.rel='noopener noreferrer';proof.textContent='Provider privacy policy';
+        wrapper.append(proof);
+      }
+      const steps=document.createElement('ol');
+      const checklist=guide?.steps||[
+        'Confirm the customer and exact public listing are correctly matched.',
+        'Verify the provider\'s current official form and whether authorized agents may use it.',
+        'Identify any customer-only CAPTCHA, email confirmation, identity or consent requirements.',
+        'Only after a real permitted submission, save an actual receipt and follow up on the public record.'
+      ];
+      for(const step of checklist){
+        const li=document.createElement('li');li.textContent=step;steps.append(li);
+      }
+      wrapper.append(steps);
+      if(channel?.review_notes){
+        const detail=document.createElement('small');
+        detail.textContent='Registry notes: '+channel.review_notes;
+        wrapper.append(detail);
+      }
+      return wrapper;
+    }
+    if(procedurePanel&&procedureSelect){
+      procedureSelect.replaceChildren();
+      for(const channel of (data.channels||[])){
+        const option=document.createElement('option');option.value=channel.site_slug;
+        option.textContent=sourceMap.get(channel.site_slug)?.name||
+          channel.site_slug.replaceAll('-',' ').replace(/\b\w/g,c=>c.toUpperCase());
+        procedureSelect.append(option);
+      }
+      const update=()=>{
+        procedurePanel.replaceChildren();
+        if(procedureSelect.value) procedurePanel.append(procedureCard(
+          procedureSelect.value,channelMap.get(procedureSelect.value)));
+      };
+      procedureSelect.addEventListener('change',update);
+      update();
+    }
     appText('admin-actives',String(cases.filter(x=>x.status==='active').length));
     appText('admin-queue-count',String(tasks.filter(x=>['research_needed','manual_action','customer_action'].includes(x.status)).length));
     appText('admin-task-total',String(tasks.length));
@@ -1310,7 +1380,7 @@ async function initializeAdminOperations(user) {
       if(!paid||revoked||!letter){
         save.disabled=true;draft.disabled=true;record.disabled=true;
       }
-      if(letter?.delivery_status==='submitted')record.disabled=true;
+      if(letter?.delivery_status==='submitted'||!canRecordManualSubmission(channel))record.disabled=true;
       row.append(select,note,save,draft,record);
       if(followup?.status==='scheduled'&&new Date(followup.due_at).getTime()<=Date.now()){
         const review=makeAction('Mark Follow-up Reviewed','listing-secondary',async()=>{
@@ -1326,7 +1396,13 @@ async function initializeAdminOperations(user) {
         if(!paid||revoked)review.disabled=true;
         row.append(review);
       }
-      item.append(title,meta,row);container.append(item);
+      item.append(title,meta,row);
+      const procedure=document.createElement('details');
+      procedure.className='provider-channel-editor';
+      const procedureTitle=document.createElement('summary');procedureTitle.textContent='Manual provider procedure';
+      procedure.append(procedureTitle,procedureCard(task.site_slug,channel));
+      item.append(procedure);
+      container.append(item);
 
     }
     if(!tasks.length)container.textContent='No tasks in queue.';
