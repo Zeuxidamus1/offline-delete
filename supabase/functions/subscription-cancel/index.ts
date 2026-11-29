@@ -54,6 +54,29 @@ Deno.serve(async request=>{
   if(!Array.isArray(invoices.data)||invoices.has_more===true)
    return reply({error:"Unable to verify your complete billing history. Contact support@privacyducks.com."},503);
   const latest=mostRecentPaidInvoice(invoices.data,subId);
+  // A short calendar month can generate an initial and renewal payment within
+  // the first 30 days. Both may qualify. Never silently refund only one.
+  const overlapping=invoices.data.filter((inv:any)=>inv.id!==latest?.id&&
+    (inv.subscription===subId||inv.parent?.subscription_details?.subscription===subId)&&
+    refundDecision(inv,now,priorCancel).eligible);
+  if(overlapping.length){
+   const candidates=[latest,...overlapping].filter(Boolean);
+   for(const inv of candidates){
+    const decision=refundDecision(inv,now,priorCancel);
+    if(!decision.eligible||!decision.paidAt)continue;
+    const {error:recordError}=await db.from("subscription_refund_requests")
+      .upsert({user_id:user.id,stripe_subscription_id:subId,stripe_invoice_id:inv.id,
+        eligibility:decision.category,status:"review_required",
+        charge_timestamp:new Date(decision.paidAt*1000).toISOString()},
+        {onConflict:"stripe_invoice_id",ignoreDuplicates:true});
+    if(recordError)return reply({error:"Unable to preserve all refund requests. Contact support@privacyducks.com."},503);
+   }
+   if(!alreadyCanceled)
+    await stripe("subscriptions/"+encodeURIComponent(subId),key,"DELETE",
+      new URLSearchParams({invoice_now:"false",prorate:"false"}),"pd-cancel-v1-"+subId);
+   return reply({canceled:true,refund_status:"review_required",
+    message:"Multiple recent payments may qualify for refunds. Your subscription is canceled and all eligible charges are queued for support review."});
+  }
   const {data:existing,error:lookupError}=latest?
    await db.from("subscription_refund_requests")
     .select("user_id,stripe_subscription_id,stripe_invoice_id,stripe_refund_id,eligibility,status,requested_at")
