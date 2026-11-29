@@ -992,6 +992,24 @@ async function initializeManagedCases(user) {
   }
   const profile=profiles.data;
   appText('managed-customer-number',profile?.customer_number?'Customer number: '+profile.customer_number:'Customer number issued when you complete your profile.');
+  // Memberships are service-written by verified billing webhooks. Do not infer
+  // subscription entitlement from payment-return URL parameters.
+  try{
+    const {data:memberships,error:membershipError}=await withTimeout(supabase.from('customer_memberships')
+      .select('plan_code,status,current_period_end,cancel_at_period_end,created_at')
+      .eq('user_id',user.id).order('created_at',{ascending:false}).limit(1));
+    if(membershipError)throw membershipError;
+    const membership=memberships?.[0];
+    const label=membership?.plan_code==='plus_monthly'?'Plus':'Basic';
+    const statusText=!membership
+      ?'Subscription: No active monthly subscription'
+      :'Subscription: '+label+' · '+String(membership.status).replaceAll('_',' ')+
+       (membership.cancel_at_period_end?' · Set to end at current period expiration':'')+
+       (membership.current_period_end?' · Current period ends '+formatDate(membership.current_period_end):'');
+    appText('managed-membership-status',statusText);
+  }catch{
+    appText('managed-membership-status','Subscription status is temporarily unavailable.');
+  }
   const cases=casesResponse.data||[];
   const authorizations=authorizationsResponse.data||[];
   const sites=sitesResponse.data||[];
