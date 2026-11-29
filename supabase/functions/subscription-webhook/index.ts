@@ -39,7 +39,8 @@ Deno.serve(async request=>{
  let event:any;try{event=JSON.parse(raw)}catch{return respond({error:"Invalid event"},400)}
  if(typeof event?.id!=="string"||!event.id.startsWith("evt_"))return respond({error:"Invalid event ID"},400);
  const supported=["checkout.session.completed","invoice.paid","invoice.payment_failed",
-  "customer.subscription.created","customer.subscription.updated","customer.subscription.deleted"];
+  "customer.subscription.created","customer.subscription.updated","customer.subscription.deleted",
+  "refund.created","refund.updated","refund.failed"];
  if(!supported.includes(event.type))return respond({received:true,ignored:true});
  const db=createClient(url,service,{auth:{persistSession:false}});
  const {data:done,error:doneError}=await db.from("subscription_billing_events")
