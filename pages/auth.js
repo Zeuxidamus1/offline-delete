@@ -839,7 +839,7 @@ async function initializeCustomerApp(user) {
   if (statusElement) statusElement.textContent = 'Loading your account…';
   const queries = await Promise.allSettled([
     withTimeout(supabase.from('customer_profiles').select('first_name,last_name,city,state,consent_to_search').eq('user_id',user.id).maybeSingle()),
-    withTimeout(supabase.from('privacy_scans').select('id,status,started_at,completed_at').eq('user_id',user.id).order('started_at',{ascending:false}).limit(100)),
+    withTimeout(supabase.from('privacy_scans').select('id,status,started_at,completed_at,match_version').eq('user_id',user.id).order('started_at',{ascending:false}).limit(100)),
     withTimeout(supabase.from('privacy_findings').select('id,source_name,listing_url,match_status,match_evidence,detected_at').eq('user_id',user.id).order('detected_at',{ascending:false}).limit(200)),
     withTimeout(supabase.from('privacy_removals').select('id,finding_id,status,updated_at,guide_steps_completed').eq('user_id',user.id).order('updated_at',{ascending:false}).limit(200)),
     withTimeout(supabase.from('supported_sites').select('slug,name,domain,search_url,optout_url,search_mode,guide_steps,integration_status').order('name')),
@@ -880,7 +880,7 @@ async function initializeCustomerApp(user) {
       appText('scan-action-note','Authorize searches in My Profile first.');
     } else {
       const lastRun = latest?.started_at ? new Date(latest.started_at).getTime() : 0;
-      if (lastRun && Date.now()-lastRun < 86400000) {
+      if (latest?.match_version===2 && lastRun && Date.now()-lastRun < 86400000) {
         appText('scan-action-note','You can run another search 24 hours after your previous attempt.');
       } else {
         scanButton.disabled = false;
