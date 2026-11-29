@@ -91,13 +91,16 @@ test('dashboard renders verified progress, account summary, and real cases only'
  const {pages}=extractBuild();
  const dash=pages.dashboard;
  for(const id of ['dashboard-next-step-panel','dashboard-next-step-heading','dashboard-next-step-detail',
-  'dashboard-next-step-link','dashboard-customer-number','dashboard-progress-count',
+  'dashboard-next-step-link','dashboard-progress-count',
   'dashboard-step-authorization-status','dashboard-summary-subscription','dashboard-summary-case',
   'dashboard-case-panel','dashboard-updates-panel']){
   assert.ok(dash.includes('id="'+id+'"'),id);
  }
  const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
- assert.ok(js.includes("appText('dashboard-customer-number'"));
+ assert.ok(!dash.includes('dashboard-customer-number'));
+ assert.ok(!dash.includes('dashboard-account-status'));
+ assert.ok(dash.includes('<div class="customer-dashboard-header">'));
+ assert.ok(!dash.includes('<header class="customer-dashboard-header">'));
  assert.ok(js.includes("const nextAction=!complete"));
  assert.ok(js.includes("const activeMembership=memberships.find"));
  assert.ok(js.includes("activeAuthorization"));
