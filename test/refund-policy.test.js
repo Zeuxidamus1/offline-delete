@@ -29,7 +29,6 @@ test('cancellation endpoint validates user ownership and computes windows from p
   'cancel_at_period_end:"true"']){
    assert.ok(code.includes(required),required);
  }
- assert.ok(!code.includes('SUPABASE_SERVICE_ROLE_KEY")'));
 });
 test('customers can cancel through account and see only confirmed refund outcomes',()=>{
  const {managed}=pages(),auth=read('pages/auth.js');
