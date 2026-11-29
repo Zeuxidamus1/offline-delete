@@ -11,7 +11,8 @@ const files=[
  'subscription-authorization',
  'subscription-billing-account',
  'subscription-billing-admin',
- 'subscription-billing-notifications'
+ 'subscription-billing-notifications',
+ 'subscription-fulfillment'
 ];
 test('Stripe-related Supabase Edge Functions parse as TypeScript',async()=>{
  for(const name of files){
