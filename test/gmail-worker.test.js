@@ -30,6 +30,10 @@ test("Gmail authentication results must pass aligned DMARC on Google's MX",()=>{
  "some-attacker.example; dmarc=pass header.from=provider.example")]),"reply@provider.example"),false);
  assert.equal(authResultsPassForSender(meta([...base,header("Authentication-Results",
  "mx.google.com; dmarc=pass header.from=other.example")]),"reply@provider.example"),false);
+ assert.equal(authResultsPassForSender(meta([...base,
+   header("Authentication-Results","mx.google.com; dmarc=fail header.from=provider.example"),
+   header("Authentication-Results","mx.google.com; dmarc=pass header.from=provider.example")
+ ]),"reply@provider.example"),false);
 });
 test("Outgoing RFC message IDs and real case markers are normalized",()=>{
  const m=meta([header("References","<first@provider.example> <last@provider.example>"),header("In-Reply-To","<last@provider.example>")]);
