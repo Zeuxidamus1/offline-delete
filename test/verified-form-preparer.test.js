@@ -86,3 +86,11 @@ test('a disabled or hidden field is never filled',async()=>{
   assert.equal(page.calls.length,0);
  }
 });
+
+test('missing approved provider hostname never permits form filling',async()=>{
+ const page=fakePage();
+ const result=await prepareApprovedFields(page,{...spec,hostname:undefined},
+   {full_name:'Test Person'},approvals);
+ assert.equal(result.status,'needs_operator');
+ assert.equal(page.calls.length,0);
+});
