@@ -46,7 +46,7 @@ test('webhook authenticates Stripe and reconciles verified paid invoice and pric
  assert.ok(js.includes('["canceled","unpaid"].includes(status)'));
  assert.ok(js.includes('.eq("membership_id",member.id)'));
  assert.ok(!js.includes('removal_cases'));
- assert.ok(!js.includes('subscription_cases'));
+ assert.ok(js.includes('subscription_cases')); // Canceling a paid subscription must stop its active case.
 });
 test('authorization requires paid membership, explicit full-name signature and approval for case creation',()=>{
  const js=read('supabase/functions/subscription-authorization/index.ts');
