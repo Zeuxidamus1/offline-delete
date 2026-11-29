@@ -191,7 +191,7 @@ if (passwordForm) {
     status.textContent = signingUp ? 'Creating your account…' : 'Signing you in…';
     try {
       const { data, error } = await withTimeout(signingUp
-        ? auth.signUp({ ...credentials, options: { emailRedirectTo: home.href } })
+        ? auth.signUp({ ...credentials, options: { emailRedirectTo: dashboard.href } })
         : auth.signInWithPassword(credentials));
       if (error) {
         const messages = {
@@ -227,7 +227,7 @@ if (signInButton) {
     try {
       const { error } = await withTimeout(auth.signInWithOAuth({
         provider: 'github',
-        options: { redirectTo: home.href }
+        options: { redirectTo: dashboard.href }
       }));
       if (error) throw error;
     } catch {
@@ -976,7 +976,7 @@ async function initializeCustomerApp(user) {
 
 }
 
-const managedConsentStatement = 'I authorize Privacyducks to act as my agent for the purpose of locating records about me and preparing and submitting privacy or opt-out requests to supported data brokers. I understand that some sites require my own verification and that removal is not guaranteed. I can request revocation of this authorization.';
+const managedConsentStatement = 'I authorize Privacyducks to locate records and submit opt-out requests on my behalf to the providers included in my selected package. I understand that some providers require my personal verification, that removal is not guaranteed, and that I may revoke future authorization.';
 
 async function initializeManagedCases(user) {
   const [profiles,casesResponse,authorizationsResponse,sitesResponse]=await Promise.all([
