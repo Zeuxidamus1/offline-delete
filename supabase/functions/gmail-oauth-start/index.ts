@@ -1,5 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2.119.2";
-import {EXPECTED_MAILBOX,randomUrlSafe,hexSha256,pkceChallenge,safeGoogleAuthUrl} from "../_shared/gmail-oauth.js";
+import {EXPECTED_MAILBOX,randomUrlSafe,hexSha256,pkceChallenge,safeGoogleAuthUrl,GMAIL_TOPIC,decryptRefreshToken} from "../_shared/gmail-oauth.js";
 const cors={"Access-Control-Allow-Origin":"https://privacyducks.com",
 "Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info",
 "Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store"};
@@ -28,6 +28,59 @@ Deno.serve(async(request:Request)=>{
    if(readErr)return respond({error:"Connection status unavailable"},500);
    return respond({connected:!!connection,email:connection?.account_email||null,
      connected_at:connection?.connected_at||null,watch_expires_at:connection?.watch_expires_at||null});
+ }
+ if(body.action==="activate_watch"){
+   if(!clientId.endsWith(".apps.googleusercontent.com")||clientSecret.length<16)
+     return respond({error:"Google OAuth credentials are incomplete."},503);
+   const {data:connection,error:connectionErr}=await db.from("gmail_connections")
+     .select("refresh_token_ciphertext,refresh_token_iv,last_history_id")
+     .eq("account_email",EXPECTED_MAILBOX).maybeSingle();
+   if(connectionErr||!connection)return respond({error:"Connect the Gmail mailbox first."},409);
+   let refreshToken:string;
+   try{
+     refreshToken=await decryptRefreshToken(
+       connection.refresh_token_ciphertext,connection.refresh_token_iv,clientSecret);
+   }catch{return respond({error:"Could not unlock Gmail authorization. Reconnect Gmail."},503);}
+   try{
+     const tokens=await fetch("https://oauth2.googleapis.com/token",{
+       method:"POST",
+       headers:{"Content-Type":"application/x-www-form-urlencoded"},
+       body:new URLSearchParams({client_id:clientId,client_secret:clientSecret,
+         refresh_token:refreshToken,grant_type:"refresh_token"}).toString(),
+       signal:AbortSignal.timeout(12000)
+     });
+     if(!tokens.ok)return respond({error:"Gmail authorization expired or was revoked. Reconnect Gmail."},502);
+     const granted=await tokens.json();
+     const accessToken=String(granted.access_token||"");
+     if(!accessToken)return respond({error:"Gmail did not return an access token."},502);
+     // Monitor messages newly placed in the inbox. Contents are not stored until
+     // their case association can be independently checked in case-mail-inbound.
+     const watching=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/watch",{
+       method:"POST",
+       headers:{"Authorization":"Bearer "+accessToken,"Content-Type":"application/json"},
+       body:JSON.stringify({topicName:GMAIL_TOPIC,labelIds:["INBOX"],labelFilterBehavior:"INCLUDE"}),
+       signal:AbortSignal.timeout(12000)
+     });
+     if(!watching.ok){
+       // Do not expose Gmail's response body, since it may contain private account details.
+       return respond({error:"Gmail watch could not be started (Google HTTP "+watching.status+"). Check Pub/Sub topic permissions."},502);
+     }
+     const result=await watching.json();
+     const historyId=String(result.historyId||""),expirationMs=Number(result.expiration);
+     if(!/^[0-9]{1,24}$/.test(historyId)||!Number.isFinite(expirationMs)||
+       expirationMs<=Date.now()+60*1000)
+       return respond({error:"Gmail returned an invalid watch confirmation."},502);
+     const updates:{watch_history_id:string;watch_expires_at:string;
+       updated_at:string;last_history_id?:string}={
+       watch_history_id:historyId,watch_expires_at:new Date(expirationMs).toISOString(),
+       updated_at:new Date().toISOString()
+     };
+     if(!connection.last_history_id)updates.last_history_id=historyId;
+     const {error:saveErr}=await db.from("gmail_connections")
+       .update(updates).eq("account_email",EXPECTED_MAILBOX);
+     if(saveErr)return respond({error:"Gmail watch started but saving its status failed. Retry."},503);
+     return respond({watch_started:true,watch_expires_at:updates.watch_expires_at});
+   }catch{return respond({error:"Could not reach Google's Gmail API. Try again."},502);}
  }
  if(body.action!=="start")return respond({error:"Unsupported operation"},400);
  if(!clientId.endsWith(".apps.googleusercontent.com")||clientSecret.length<16)
