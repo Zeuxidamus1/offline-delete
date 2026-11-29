@@ -64,6 +64,7 @@ test('rejects email with unverified agent, stale policy or mismatched address',(
   {audit:{...audit,reviewed_at:'2025-01-01T00:00:00Z'}},
   {audit:{...audit,candidate_email:'a@wrong.example'}},
   {audit:{...audit,evidence_type:'independent_guide'}},
+  {audit:{...audit,evidence_url:'https://unrelated.example.net/privacy'}},
   {channel:{...provider.channel,automated_delivery_approved:false}},
   {terms_reviewed:false}
  ]) {
