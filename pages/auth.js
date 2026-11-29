@@ -531,13 +531,20 @@ function initializeFindingReview(user, findings, removals, sites) {
   }
 
   function paint() {
-    const visible = findings.filter(x=>currentFilter==='dismissed' ? x.match_status==='dismissed' : x.match_status!=='dismissed');
+    // Earlier search results were admitted when the names appeared anywhere in a
+    // snippet, including other people's relatives. Keep them reviewable, not as
+    // current possible exposures, and never silently mark them as dismissed.
+    const legacy = findings.filter(x=>x.match_status==='possible' &&
+      (!x.match_evidence || x.match_evidence==='legacy_unverified'));
+    const visible = findings.filter(x=>currentFilter==='dismissed'
+      ? x.match_status==='dismissed'
+      : x.match_status!=='dismissed' && !legacy.includes(x));
     appText('finding-count',String(visible.length));
     activeTab?.classList.toggle('selected',currentFilter==='active');
     dismissedTab?.classList.toggle('selected',currentFilter==='dismissed');
     activeTab?.setAttribute('aria-pressed',String(currentFilter==='active'));
     dismissedTab?.setAttribute('aria-pressed',String(currentFilter==='dismissed'));
-    displayItems('findings-list',visible,currentFilter==='dismissed' ? 'No dismissed listings.' : 'No active listings.',finding=>{
+    const rowRenderer=finding=>{
       const row = document.createElement('div');
       row.className = 'app-item listing-result'+(finding.match_status==='confirmed'?' listing-confirmed':'');
       if (selectedFinding?.id===finding.id) row.classList.add('listing-selected');
@@ -554,7 +561,8 @@ function initializeFindingReview(user, findings, removals, sites) {
         const sourceCaption = document.createElement('span');
         sourceCaption.className = 'listing-source-caption';
         sourceCaption.textContent = finding.match_status === 'confirmed' ? 'Your listing' :
-          finding.match_status === 'dismissed' ? 'Dismissed listing' : 'Potential match';
+          finding.match_status === 'dismissed' ? 'Dismissed listing' :
+          finding.match_evidence==='legacy_unverified' ? 'Older result, not verified' : 'Potential match';
         info.append(sourceCaption);
       }
       info.append(date);
@@ -569,7 +577,8 @@ function initializeFindingReview(user, findings, removals, sites) {
         const pill = document.createElement('span');
         pill.className = 'app-pill' + (finding.match_status === 'confirmed' ? ' confirmed-pill' : '');
         pill.textContent = finding.match_status === 'confirmed' ? 'Confirmed' :
-          finding.match_status === 'dismissed' ? 'Not Me' : 'Possible';
+          finding.match_status === 'dismissed' ? 'Not Me' :
+          finding.match_evidence==='legacy_unverified' ? 'Needs Review' : 'Possible';
         controls.append(pill);
         const url = listingUrl(finding.listing_url);
         if (url) {
@@ -592,7 +601,17 @@ function initializeFindingReview(user, findings, removals, sites) {
       }
       row.append(info,controls);
       return row;
-    });
+    };
+    displayItems('findings-list',visible,
+      currentFilter==='dismissed'?'No dismissed listings.':'No current possible matches. Check previous results separately.',
+      rowRenderer);
+    const legacySection=document.getElementById('older-scan-results');
+    if(legacySection){
+      legacySection.hidden=currentFilter!=='active'||legacy.length===0;
+      appText('older-scan-count',String(legacy.length));
+      if(!legacySection.hidden)displayItems('older-findings-list',legacy,
+        'No earlier results to review.',rowRenderer);
+    }
   }
   async function classify(finding,next) {
     notify('');
@@ -821,7 +840,7 @@ async function initializeCustomerApp(user) {
   const queries = await Promise.allSettled([
     withTimeout(supabase.from('customer_profiles').select('first_name,last_name,city,state,consent_to_search').eq('user_id',user.id).maybeSingle()),
     withTimeout(supabase.from('privacy_scans').select('id,status,started_at,completed_at').eq('user_id',user.id).order('started_at',{ascending:false}).limit(100)),
-    withTimeout(supabase.from('privacy_findings').select('id,source_name,listing_url,match_status,detected_at').eq('user_id',user.id).order('detected_at',{ascending:false}).limit(200)),
+    withTimeout(supabase.from('privacy_findings').select('id,source_name,listing_url,match_status,match_evidence,detected_at').eq('user_id',user.id).order('detected_at',{ascending:false}).limit(200)),
     withTimeout(supabase.from('privacy_removals').select('id,finding_id,status,updated_at,guide_steps_completed').eq('user_id',user.id).order('updated_at',{ascending:false}).limit(200)),
     withTimeout(supabase.from('supported_sites').select('slug,name,domain,search_url,optout_url,search_mode,guide_steps,integration_status').order('name')),
     withTimeout(supabase.from('scan_source_results').select('scan_id,site_slug,status,findings_count,checked_at').eq('user_id',user.id).order('checked_at',{ascending:false}).limit(200)),
@@ -839,7 +858,9 @@ async function initializeCustomerApp(user) {
   const latest = scans[0];
   const pending = removals.filter(x=>x.status!=='verified_removed').length;
   const removed = removals.filter(x=>x.status==='verified_removed').length;
-  const activeFindings = findings.filter(x=>x.match_status!=='dismissed');
+  const activeFindings = findings.filter(x=>x.match_status==='confirmed' ||
+    (x.match_status==='possible' && x.match_evidence!=='legacy_unverified'));
+  // Earlier unreviewed results are excluded from the exposure count.
   appText('count-exposures',String(activeFindings.length));
   appText('count-pending',String(pending));
   appText('count-removed',String(removed));
