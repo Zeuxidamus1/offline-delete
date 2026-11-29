@@ -13,7 +13,7 @@ Deno.serve(async req=>{
  const db=createClient(url,service,{auth:{persistSession:false}});
  const {data:admin,error:adminErr}=await db.from("case_administrators").select("user_id").eq("user_id",user.id).maybeSingle();
  if(adminErr||!admin)return response({error:"Administrator access required"},403);
- let body:{case_query?:string;notification_id?:number;message_id?:string;decision?:string;verification_evidence?:string;action?:string;task_id?:string;status?:string;note?:string;delivery_reference?:string;reminder_id?:string;custom_id?:string;submission_reference?:string;verification_reference?:string;custom_followup_id?:string;site_slug?:string;email_submission_status?:string;authorized_agent_status?:string;customer_action?:string;candidate_email?:string;review_notes?:string;provider_row?:number;provider_review_status?:string;channel_state?:string;method?:string;optout_candidate_url?:string;evidence_url?:string;evidence_basis?:string;agent_support?:string;customer_verification?:string;research_notes?:string;evidence_type?:string};
+ let body:{external_message_id?:string;sender_email?:string;recipient_email?:string;case_query?:string;notification_id?:number;message_id?:string;decision?:string;verification_evidence?:string;action?:string;task_id?:string;status?:string;note?:string;delivery_reference?:string;reminder_id?:string;custom_id?:string;submission_reference?:string;verification_reference?:string;custom_followup_id?:string;site_slug?:string;email_submission_status?:string;authorized_agent_status?:string;customer_action?:string;candidate_email?:string;review_notes?:string;provider_row?:number;provider_review_status?:string;channel_state?:string;method?:string;optout_candidate_url?:string;evidence_url?:string;evidence_basis?:string;agent_support?:string;customer_verification?:string;research_notes?:string;evidence_type?:string};
  try{body=await req.json()}catch{return response({error:"Invalid request"},400)}
 
  // Exact paid case search. A shorthand such as 26-1 is normalized to 26-000001.
@@ -118,6 +118,40 @@ Deno.serve(async req=>{
      event_type:"provider_reply_reviewed",detail:"Provider response reviewed: "+action+(evidence?"; evidence recorded in restricted case file.":"")
    });
    return response({reviewed:true,decision:action});
+ }
+ if(body.action==="record_outbound_email"){
+  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const tid=String(body.task_id||""),messageId=String(body.external_message_id||"").trim().replace(/^</,"").replace(/>$/,"");
+  const from=String(body.sender_email||"").trim(),to=String(body.recipient_email||"").trim();
+  const validEmail=(v:string)=>v.length<=254&&/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(v);
+  if(!uuid.test(tid)||messageId.length<3||messageId.length>255||!validEmail(from)||!validEmail(to))
+    return response({error:"Valid task, sent-message ID and email addresses required"},400);
+  const {data:task}=await db.from("case_site_tasks").select("id,case_id,user_id,site_slug,status").eq("id",tid).maybeSingle();
+  if(!task||!["sent","awaiting_reply"].includes(task.status))return response({error:"A previously sent task is required"},409);
+  const {data:caseRow}=await db.from("removal_cases").select("authorization_id,payment_status")
+    .eq("id",task.case_id).eq("user_id",task.user_id).maybeSingle();
+  const {data:authorized}=caseRow?await db.from("customer_authorizations")
+    .select("revoked_at").eq("id",caseRow.authorization_id).maybeSingle():{data:null};
+  if(caseRow?.payment_status!=="paid"||!authorized||authorized.revoked_at)
+    return response({error:"Active paid authorization required"},403);
+  const {data:policy}=await db.from("provider_submission_audit")
+    .select("email_submission_status,authorized_agent_status,candidate_email")
+    .eq("site_slug",task.site_slug).maybeSingle();
+  if(policy?.email_submission_status!=="accepted_by_provider"||
+     policy.authorized_agent_status!=="explicitly_supported"||
+     !policy.candidate_email||policy.candidate_email.toLowerCase()!==to.toLowerCase())
+    return response({error:"Provider email submission is not approved for authorized agents"},409);
+  const {data:letter}=await db.from("case_removal_correspondence")
+    .select("subject,body,delivery_status").eq("task_id",tid).maybeSingle();
+  if(!letter||letter.delivery_status!=="submitted")
+    return response({error:"Record the real submission receipt before linking an outgoing email"},409);
+  const {data:saved,error:saveError}=await db.from("case_provider_messages").insert({
+    case_id:task.case_id,user_id:task.user_id,site_slug:task.site_slug,task_id:tid,
+    direction:"outbound",external_message_id:messageId,sender_email:from,recipient_email:to,
+    subject:letter.subject,body_internal:letter.body,review_status:"reviewed"
+  }).select("id").single();
+  if(saveError||!saved)return response({error:"Unable to link sent email. Check message ID."},409);
+  return response({message:saved});
  }
  if(body.action==="list_submission_audit"){
    const [registryResult,auditResult,siteResult,positionsResult]=await Promise.all([
@@ -427,6 +461,10 @@ Deno.serve(async req=>{
      .eq("id",task.id);
    await db.from("case_events").insert({case_id:task.case_id,user_id:task.user_id,site_slug:task.site_slug,
      actor_id:user.id,event_type:"manual_submission_recorded",detail:"Administrator recorded a manual submission reference."});
+   await db.from("customer_case_updates").insert({
+     case_id:task.case_id,user_id:task.user_id,site_slug:task.site_slug,
+     status:"submitted",message:"Removal request submitted to the provider."
+   });
    return response({correspondence:changed});
  }
  if(body.action==="update_task"){
@@ -456,6 +494,10 @@ Deno.serve(async req=>{
   if(updateError||!updated)return response({error:"Unable to update task"},500);
   await db.from("case_events").insert({case_id:task.case_id,user_id:task.user_id,site_slug:task.site_slug,
     actor_id:user.id,event_type:"admin_task_updated",detail:"Admin set task to "+body.status});
+  if(body.status==="customer_action")await db.from("customer_case_updates").insert({
+    case_id:task.case_id,user_id:task.user_id,site_slug:task.site_slug,
+    status:"needs_customer",message:"Provider requires your verification."
+  });
   return response({task:updated});
  }
  return response({error:"Unsupported action"},400);
