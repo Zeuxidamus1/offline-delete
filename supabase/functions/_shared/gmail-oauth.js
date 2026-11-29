@@ -7,7 +7,7 @@ export const GMAIL_SCOPE="https://www.googleapis.com/auth/gmail.readonly";
 export const GMAIL_TOPIC="projects/privacyducks-mail-integration/topics/privacyducks-gmail-events";
 export function base64url(bytes) {
   let raw="";for(const b of bytes)raw+=String.fromCharCode(b);
-  return btoa(raw).replace(/\\+/g,"-").replace(/\\//g,"_").replace(/=+$/,"");
+  return btoa(raw).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 }
 export function randomUrlSafe(size=32) {
   const bytes=new Uint8Array(size);crypto.getRandomValues(bytes);return base64url(bytes);
