@@ -1356,13 +1356,19 @@ async function initializeManagedCases(user) {
   const onboardingStatus=document.getElementById('enrollment-next-status');
   const onboardingAction=document.getElementById('enrollment-next-action');
   const profileComplete=Boolean(profile?.first_name&&profile?.last_name&&profile?.consent_to_search);
+  let subscriptionCheckoutReady=false;
+  try{
+    const {data,error}=await withTimeout(supabase.functions.invoke('subscription-checkout',{method:'GET'}));
+    subscriptionCheckoutReady=!error&&data?.ready===true&&data?.mode==='subscription';
+  }catch{}
   function updateOnboarding(code) {
     if(!onboardingPanel)return;
     onboardingPanel.hidden=!code;
     if(!code)return;
     if(onboardingPlan)onboardingPlan.textContent=code==='plus_monthly'?'Plus · $19.99/month':'Basic · $12.99/month';
-    const isSubscribed=membership&&['active','trialing'].includes(membership.status);
-    const hasAuthorizedCase=cases.some(c=>c.payment_status==='paid'&&authorizations.some(auth=>auth.id===c.authorization_id&&auth.signed_at&&!auth.revoked_at));
+
+    const isSubscribed=membership&&membership.status==='active';
+    const hasAuthorizedCase=Boolean(matchingAuthorization&&!matchingAuthorization.revoked_at);
     for(const [id,done] of [
       ['enrollment-stage-plan',true],
       ['enrollment-stage-profile',profileComplete],
@@ -1381,16 +1387,30 @@ async function initializeManagedCases(user) {
         onboardingAction.href='./profile.html?onboarding=1';
       }
     }else if(!isSubscribed){
-      if(onboardingStatus)onboardingStatus.textContent='Payment unavailable. Enrollment is not open yet.';
+      if(onboardingStatus)onboardingStatus.textContent=window.location.search.includes('subscription=return')
+        ?'Payment verification pending. Refresh to check again.'
+        :subscriptionCheckoutReady?'Ready for secure payment':'Payment unavailable. Enrollment is not open yet.';
+      if(subscriptionCheckoutReady&&onboardingAction){
+        onboardingAction.hidden=false;
+        onboardingAction.textContent='Continue to Payment';
+        onboardingAction.href='#enrollment-next';
+      }
     }else if(!hasAuthorizedCase){
-      if(onboardingStatus)onboardingStatus.textContent='Authorization pending. Signing opens when enrollment is ready.';
-    }else{
-      if(onboardingStatus)onboardingStatus.textContent='Your paid case is available below.';
+      if(onboardingStatus)onboardingStatus.textContent='Sign your authorization';
       if(onboardingAction){
         onboardingAction.hidden=false;
-        onboardingAction.textContent='View My Cases';
-        onboardingAction.href='#managed-cases-panel';
+        onboardingAction.textContent='Sign Authorization';
+        onboardingAction.href='#subscription-authorization-panel';
       }
+    }else if(realSubscriptionCase){
+      if(onboardingStatus)onboardingStatus.textContent='Your case is available.';
+      if(onboardingAction){
+        onboardingAction.hidden=false;
+        onboardingAction.textContent='View Case';
+        onboardingAction.href='#subscription-case-panel';
+      }
+    }else{
+      if(onboardingStatus)onboardingStatus.textContent='Authorization saved. Case activation pending.';
     }
   }
 
@@ -1408,7 +1428,7 @@ async function initializeManagedCases(user) {
     if(selectionFeedback){
       selectionFeedback.hidden=!code;
       selectionFeedback.textContent=code
-        ?planName(code)+' selected. Subscription enrollment is not open yet.'
+        ?planName(code)+' selected.'
         :'';
     }
   };
@@ -1453,6 +1473,24 @@ async function initializeManagedCases(user) {
       selectionButtons.forEach(button=>{if(button)button.disabled=false;});
     }
   }
+  onboardingAction?.addEventListener('click',async event=>{
+    if(onboardingAction.textContent!=='Continue to Payment')return;
+    event.preventDefault();
+    if(!subscriptionCheckoutReady)return;
+    onboardingAction.setAttribute('aria-disabled','true');
+    if(onboardingStatus)onboardingStatus.textContent='Opening secure checkout…';
+    try{
+      const {data,error}=await supabase.functions.invoke('subscription-checkout',{method:'POST',body:{}});
+      if(error||!data?.checkout_url)throw new Error('Checkout unavailable');
+      const stripeUrl=new URL(data.checkout_url);
+      if(stripeUrl.protocol!=='https:'||stripeUrl.hostname!=='checkout.stripe.com')
+        throw new Error('Unexpected checkout URL');
+      window.location.assign(stripeUrl.href);
+    }catch{
+      if(onboardingStatus)onboardingStatus.textContent='Checkout unavailable. Please try again.';
+      onboardingAction.removeAttribute('aria-disabled');
+    }
+  });
   basicSelectionButton?.addEventListener('click',()=>savePlanSelection('basic_monthly'));
   plusSelectionButton?.addEventListener('click',()=>savePlanSelection('plus_monthly'));
 
