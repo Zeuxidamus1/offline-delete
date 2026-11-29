@@ -46,7 +46,7 @@ jobs:
           const scanResults = readFileSync('pages-dist/scan-results.html','utf8');
           const authBundle = readFileSync('pages-dist/account-password.js','utf8');
           if (!home.includes('href=\"./dashboard.html\"')) process.exit(1);
-          if (!dashboard.includes('id=\"dashboard-profile-status\"')) process.exit(1);
+          for (const id of ['dashboard-next-step-panel','dashboard-progress-heading','dashboard-summary-heading','dashboard-case-panel']) {\n            if (!dashboard.includes('id=\"' + id + '\"')) process.exit(1);\n          }\n          if (dashboard.includes('id=\"dashboard-cases-count\"')) process.exit(1);
           if (dashboard.includes('id=\"start-scan\"')) process.exit(1);
           if (!scanResults.includes('id=\"findings-list\"')) process.exit(1);
           if (!scanResults.includes('id=\"filter-dismissed\"')) process.exit(1);
