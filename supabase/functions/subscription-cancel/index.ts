@@ -89,8 +89,8 @@ Deno.serve(async request=>{
   const recordedAt=[priorCancel,earlier].filter((v):v is number=>typeof v==="number"&&v>0)
    .sort((a,b)=>a-b)[0]||null;
   const choice=refundDecision(latest,now,recordedAt);
-  if(existing?.status==="succeeded")return reply({canceled:alreadyCanceled||Boolean(sub.cancel_at_period_end),
-   refund_status:"succeeded",message:resultMessage("succeeded")});
+  // Never trust a saved success label without checking the current Stripe refund.
+  // A delayed refund failure may have occurred since our last webhook update.
   // Completed or pending refunds are reconciled, never attempted a second time.
   if(existing?.stripe_refund_id){
    try{
