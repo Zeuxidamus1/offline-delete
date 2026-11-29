@@ -34,7 +34,7 @@ Deno.serve(async request=>{
    .eq("source_name",site.name).eq("listing_url",link.href).maybeSingle();
  if(existing)return reply({finding_id:existing.id,already_saved:true});
  const {data:finding,error:insertError}=await db.from("privacy_findings")
-  .insert({user_id:user.id,scan_id:null,source_name:site.name,listing_url:link.href,match_status:"possible"})
+  .insert({user_id:user.id,scan_id:null,source_name:site.name,listing_url:link.href,match_status:"possible",match_evidence:"customer_link"})
   .select("id").single();
  if(insertError||!finding)return reply({error:"Could not save listing"},500);
  return reply({finding_id:finding.id,already_saved:false});
