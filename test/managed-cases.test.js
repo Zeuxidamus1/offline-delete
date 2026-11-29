@@ -181,8 +181,8 @@ test('public privacy menu links to a two-column card and grounded benefit/featur
  assert.ok(build.includes("id:'custom-removal'"));
  assert.ok(!build.includes("id:'family-removal'"));
  assert.ok(!build.includes("Family data removal"));
- assert.ok(build.includes("id:'identity-protection',name:'Identity theft protection',status:'Not included'"));
- assert.ok(build.includes("id:'automated-removal',name:'Automated data removal',status:'Partial'"));
+ assert.ok(!build.includes("id:'identity-protection',name:'Identity theft protection',status:'Not included'"));
+ assert.ok(!build.includes("id:'automated-removal',name:'Automated data removal',status:'Partial'"));
  assert.ok(auth.includes("page !== 'home' && page !== 'why'"));
  assert.ok(auth.includes("(page === 'home' || page === 'why') && !user"));
 });
