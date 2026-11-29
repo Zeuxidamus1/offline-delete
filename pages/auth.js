@@ -822,7 +822,7 @@ async function initializeCustomerApp(user) {
   appText('count-exposures',String(activeFindings.length));
   appText('count-pending',String(pending));
   appText('count-removed',String(removed));
-  appText('profile-greeting',profile?.first_name ? 'Welcome, '+profile.first_name : 'Your privacy overview');
+  appText('profile-greeting',profile?.first_name ? 'Welcome, '+profile.first_name : '');
   appText('profile-state',!profile ? 'Complete your profile to prepare for scans.' :
     profile.consent_to_search ? 'Profile saved and search authorization enabled.' : 'Profile saved. Search authorization is not enabled.');
   const scanButton = document.getElementById('start-scan');
