@@ -43,6 +43,8 @@ test('webhook authenticates Stripe and reconciles verified paid invoice and pric
  assert.ok(js.includes('refund.failed'));
  assert.ok(js.includes('subscription_refund_requests'));
  assert.ok(js.includes('stripe_refund_id'));
+ assert.ok(js.includes('["canceled","unpaid"].includes(status)'));
+ assert.ok(js.includes('.eq("membership_id",member.id)'));
  assert.ok(!js.includes('removal_cases'));
  assert.ok(!js.includes('subscription_cases'));
 });
@@ -50,6 +52,8 @@ test('authorization requires paid membership, explicit full-name signature and a
  const js=read('supabase/functions/subscription-authorization/index.ts');
  assert.ok(js.includes('auth.auth.getUser(token)'));
  assert.ok(js.includes('m.status==="active"'));
+ assert.ok(js.includes('stripeSubscription.status!=="active"'));
+ assert.ok(js.includes('stripeSubscription.latest_invoice?.paid!==true'));
  assert.ok(js.includes('signedName.toLocaleLowerCase()!==expected.toLocaleLowerCase()'));
  assert.ok(js.includes("data.consent_accepted!==true"));
  assert.ok(js.includes('SUBSCRIPTION_CASE_CREATION_ENABLED'));
