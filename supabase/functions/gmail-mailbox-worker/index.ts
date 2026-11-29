@@ -154,7 +154,11 @@ async function processMessage(db:Store,access:string,id:string,historyId:string,
  if(r.status===404){await record(db,id,historyId,"ignored_not_inbox");stats.ignored++;return;}
  if(!r.ok)throw Error("gmail_metadata_http_"+r.status);
  const message=await r.json();
- if(!Array.isArray(message.labelIds)||!message.labelIds.includes("INBOX")){
+ // Labels can change between the notification and the polling worker.
+ // A legitimate provider reply must still be processed if a Gmail filter
+ // archives it; spam and trash stay excluded from automatic case routing.
+ if(!Array.isArray(message.labelIds)||message.labelIds.includes("SPAM")||
+    message.labelIds.includes("TRASH")){
   await record(db,id,historyId,"ignored_not_inbox");stats.ignored++;return;
  }
  if(!sentToRemovalMailbox(message)){
