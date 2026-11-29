@@ -1461,7 +1461,83 @@ async function initializeAdminOperations(user) {
             details.append(summary,body);card.append(details);
           }
         }
-        card.append(selector,note,button,message);
+        const editor=document.createElement('details');
+        editor.className='provider-channel-editor';
+        const editSummary=document.createElement('summary');editSummary.textContent='Record removal route';
+        const editorForm=document.createElement('form');editorForm.className='provider-channel-form';
+        const addField=(labelText,field)=>{
+          const label=document.createElement('label');label.textContent=labelText;
+          label.append(field);editorForm.append(label);return field;
+        };
+        const selectField=(choices,value)=>{
+          const sel=document.createElement('select');
+          for(const [v,label] of choices){
+            const opt=document.createElement('option');
+            opt.value=v;opt.textContent=label;
+            if(v===value)opt.selected=true;
+            sel.append(opt);
+          }
+          return sel;
+        };
+        const state=addField('Research stage',selectField([
+          ['unresearched','Not researched'],['official_route_documented','Provider route documented'],
+          ['government_reference','Government reference'],['secondary_lead','Independent lead'],
+          ['manual_verification_needed','Manual verification needed'],['not_applicable','Not applicable']
+        ],researchStage(item)));
+        const method=addField('Submission method',selectField([
+          ['unknown','Unknown'],['web_form','Web form'],['privacy_portal','Privacy portal'],
+          ['email','Email'],['phone','Phone'],['mixed','Multiple methods']
+        ],channel?.method||'unknown'));
+        const basis=addField('Evidence type',selectField([
+          ['none','None'],['provider_page','Provider website'],['government_page','Government'],
+          ['independent_guide','Independent source'],['provider_correspondence','Provider correspondence']
+        ],channel?.evidence_basis||'none'));
+        const agent=addField('Authorized agent',selectField([
+          ['unknown','Unknown'],['explicit','Explicitly supported'],
+          ['needs_customer_confirmation','Customer must confirm'],['not_supported','Not supported']
+        ],channel?.agent_support||'unknown'));
+        const textField=(value,placeholder,max=1500)=>{
+          const inp=document.createElement('input');inp.type='url';
+          inp.placeholder=placeholder;inp.maxLength=max;inp.value=value||'';return inp;
+        };
+        const route=addField('Official opt-out route',textField(channel?.optout_candidate_url,'https://example.com/optout'));
+        const proof=addField('Evidence URL',textField(channel?.evidence_url,'https://example.com/privacy'));
+        const customerSteps=document.createElement('textarea');customerSteps.rows=2;
+        customerSteps.maxLength=700;customerSteps.value=channel?.customer_verification||'';
+        addField('Customer verification requirements',customerSteps);
+        const researchNotes=document.createElement('textarea');researchNotes.rows=3;
+        researchNotes.maxLength=2000;researchNotes.value=channel?.research_notes||'';
+        addField('Research notes',researchNotes);
+        const editActions=document.createElement('div');
+        editActions.className='provider-channel-actions';
+        const saveRoute=document.createElement('button');saveRoute.type='submit';
+        saveRoute.textContent='Save route evidence';saveRoute.className='listing-secondary';
+        const routeFeedback=document.createElement('small');routeFeedback.setAttribute('role','status');
+        editActions.append(saveRoute,routeFeedback);
+        editorForm.append(editActions);
+        editorForm.addEventListener('submit',async event=>{
+          event.preventDefault();
+          saveRoute.disabled=true;routeFeedback.textContent='Saving…';
+          const payload={
+            action:'save_provider_channel',provider_row:item.source_row,
+            channel_state:state.value,method:method.value,evidence_basis:basis.value,
+            agent_support:agent.value,optout_candidate_url:route.value.trim(),
+            evidence_url:proof.value.trim(),customer_verification:customerSteps.value.trim(),
+            research_notes:researchNotes.value.trim()
+          };
+          const {data:result,error:saveError}=await supabase.functions.invoke('case-admin',{
+            method:'POST',body:payload
+          });
+          if(saveError||!result?.channel){
+            routeFeedback.textContent=result?.error||'Route could not be saved. Check source evidence.';
+            saveRoute.disabled=false;return;
+          }
+          item.channel=result.channel;
+          saveRoute.disabled=false;routeFeedback.textContent='Evidence saved.';
+          renderRows();
+        });
+        editor.append(editSummary,editorForm);
+        card.append(editor,selector,note,button,message);
         root.append(card);
       }
       more.hidden=matches.length<=pageSize;
