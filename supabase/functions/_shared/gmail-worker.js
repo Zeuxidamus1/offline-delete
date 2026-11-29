@@ -25,13 +25,13 @@ export function sentToRemovalMailbox(message){
 export function authResultsPassForSender(message,sender){
   const domain=sender?.split("@")[1]?.toLowerCase();
   if(!domain)return false;
-  return mailHeader(message,"Authentication-Results").some(value=>{
-    // Only consider Google's own SMTP authentication results, not arbitrary
-    // Authentication-Results headers supplied by the sender.
-    if(!/^\s*mx\.google\.com\s*;/i.test(value))return false;
-    const m=value.match(/\bdmarc=pass\b[\s\S]{0,350}?\bheader\.from=([a-z0-9.-]+)/i);
-    return !!m && m[1].toLowerCase()===domain;
-  });
+  // Gmail inserts its authentication result before any sender-supplied
+  // Authentication-Results header. Only the FIRST Google result is trusted.
+  const googleResult=mailHeader(message,"Authentication-Results")
+    .find(value=>/^\s*mx\.google\.com\s*;/i.test(value));
+  if(!googleResult)return false;
+  const m=googleResult.match(/\bdmarc=pass\b[\s\S]{0,350}?\bheader\.from=([a-z0-9.-]+)/i);
+  return !!m&&m[1].toLowerCase()===domain;
 }
 export function normalizeMessageId(value){
   return String(value||"").trim().replace(/^<|>$/g,"").slice(0,255);
