@@ -1238,6 +1238,7 @@ async function initializeManagedCases(user) {
 
 async function initializeAdminGmail() {
   const btn=document.getElementById('admin-connect-gmail');
+  const watch=document.getElementById('admin-watch-gmail');
   const status=document.getElementById('admin-gmail-status');
   if(!btn||!status||btn.dataset.initialized)return;
   btn.dataset.initialized='true';
@@ -1269,8 +1270,27 @@ async function initializeAdminGmail() {
         (result.watch_expires_at?' · Watch expires '+formatDate(result.watch_expires_at):
         ' · Notification monitoring not yet active');
       btn.textContent='Reconnect Gmail';
+      if(watch){
+        watch.hidden=false;
+        watch.textContent=result.watch_expires_at&&new Date(result.watch_expires_at)>new Date()?
+          'Renew Gmail Monitoring':'Start Gmail Monitoring';
+      }
     }else if(!outcome)status.textContent='Gmail is not connected.';
   }catch{if(!outcome)status.textContent='Gmail connection status unavailable.';}
+  if(watch)watch.addEventListener('click',async()=>{
+    watch.disabled=true;
+    status.textContent='Requesting Gmail mailbox notifications…';
+    try{
+      const result=await call('activate_watch');
+      if(!result.watch_started)throw new Error('Google did not confirm monitoring.');
+      watch.textContent='Renew Gmail Monitoring';
+      status.textContent='Gmail watch active until '+
+        new Date(result.watch_expires_at).toLocaleString()+
+        '. Notifications are queued for verification; case updates are not yet automated.';
+    }catch(error){
+      status.textContent=error.message||'Could not activate Gmail monitoring.';
+    }finally{watch.disabled=false;}
+  });
   btn.addEventListener('click',async()=>{
     btn.disabled=true;status.textContent='Opening secure Google authorization…';
     try{
