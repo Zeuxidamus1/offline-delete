@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "node supervised-browser.mjs"
+    "start": "node supervised-browser.mjs",
+    "whitepages": "node whitepages-session.mjs"
   },
   "dependencies": {
     "playwright": "1.57.0"
