@@ -111,13 +111,13 @@ test('home has one graphic in the hero, detailed service steps below, and no top
  const home=JSON.parse(src.slice(start,end));
  const navStart=src.indexOf('const homeNavigation = ')+ 'const homeNavigation = '.length;
  const navEnd=src.indexOf(';\n\nconst profileMarkup',navStart);
- const nav=JSON.parse(src.slice(navStart,navEnd));
+ const nav=src.slice(navStart,navEnd);
  assert.ok(home.includes('class="privacy-process"'));
  assert.ok(home.includes('What happens after you get started'));
  assert.ok(home.includes('Authorize your removal case'));
  assert.ok(home.includes('We prepare and handle requests'));
  assert.ok(home.includes('Follow progress in your dashboard'));
- assert.ok(!nav.includes('How It Works'));
+ assert.ok(!nav.includes('href="./home.html#how-it-works"'));
  assert.ok(home.includes('Open dashboard'));
 });
 
@@ -166,4 +166,22 @@ test('custom requests are included in owner progress and have scheduled followup
  assert.ok(api.includes('review_custom_followup'));
  assert.ok(api.includes('custom_removal_followups'));
  assert.ok(api.includes('verification_reference'));
+});
+
+test('public privacy menu links to a two-column card and grounded benefit/feature details',()=>{
+ const build=read('build-pages.mjs');
+ const auth=read('pages/auth.js');
+ assert.ok(build.includes("'why.html': page('why'"));
+ assert.ok(build.includes('Why PrivacyDucks'));
+ assert.ok(build.includes('privacy-mega-card'));
+ assert.ok(build.includes('privacy-mega-column'));
+ assert.ok(build.includes('protectionBenefits.map('));
+ assert.ok(build.includes('protectionFeatures.map('));
+ assert.ok(build.includes("id:'online-privacy'"));
+ assert.ok(build.includes("id:'custom-removal'"));
+ assert.ok(build.includes("id:'family-removal',name:'Family data removal',status:'Planned'"));
+ assert.ok(build.includes("id:'identity-protection',name:'Identity theft protection',status:'Not included'"));
+ assert.ok(build.includes("id:'automated-removal',name:'Automated data removal',status:'Partial'"));
+ assert.ok(auth.includes("page !== 'home' && page !== 'why'"));
+ assert.ok(auth.includes("(page === 'home' || page === 'why') && !user"));
 });
