@@ -404,3 +404,38 @@ test('Stripe Test Clocks advance refund windows without waiting for real wall ti
  assert.equal(ctx.data.subscription_refund_requests[0].requested_at,
   new Date(clockTime*1000).toISOString());
 });
+
+test('administrator billing endpoint rejects ordinary signed-in customers',async()=>{
+ const ctx=scene(),handler=await loadEdge('subscription-billing-admin',ctx);
+ const result=await call(handler,'GET');
+ assert.equal(result.status,403);
+ assert.equal(ctx.refundPosts,0);
+ assert.equal(ctx.checkoutPosts,0);
+});
+
+test('customer billing history shows no fake invoice or membership for an empty account',async()=>{
+ const ctx=scene(),handler=await loadEdge('subscription-billing-account',ctx);
+ const result=await call(handler,'GET');
+ assert.equal(result.status,200);
+ assert.equal(result.body.subscription,null);
+ assert.deepEqual(result.body.invoices,[]);
+ assert.deepEqual(result.body.refunds,[]);
+ assert.equal(result.body.stripe_history_available,false);
+});
+
+test('transactional email worker cannot be triggered by unauthorized customers',async()=>{
+ const ctx=scene(),handler=await loadEdge('subscription-billing-notifications',ctx);
+ const result=await call(handler,'POST',{});
+ assert.equal(result.status,403);
+ assert.equal(ctx.requests.length,0);
+});
+
+test('internal service may examine email queue but missing sender leaves it unsent',async()=>{
+ const ctx=scene(),handler=await loadEdge('subscription-billing-notifications',ctx);
+ const result=await call(handler,'POST',{},
+  {authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY});
+ assert.equal(result.status,200);
+ assert.equal(result.body.configured,false);
+ assert.equal(result.body.sent,0);
+ assert.equal(ctx.requests.length,0);
+});
