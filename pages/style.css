@@ -817,3 +817,5 @@ body[data-page="scan-results"] .manual-listing-form button:hover:not(:disabled),
 .managed-plan-detail-footer{display:flex;justify-content:space-between;align-items:center;gap:.8rem 1.1rem;flex-wrap:wrap;border-top:1px solid #dce8df;padding-top:1rem;margin-top:1rem}
 .managed-plan-detail-footer span{font-size:.83rem;color:#45634e;max-width:58ch}
 @media(max-width:550px){.managed-plan-detail{padding:1rem}.managed-plan-detail-footer .app-link-button{width:100%;text-align:center}}
+
+.managed-plan-benefits-heading{font-size:.94rem;font-weight:780;color:#1c4a33;margin:1rem 0 .55rem}
