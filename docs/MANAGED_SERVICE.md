@@ -1,5 +1,9 @@
 # Offline Delete 2.0 — Managed Removal Operations
 
+> **Historical beta document.** For the current information-first customer flow, $24.99 Basic Cleanup order, payment-assigned case number, administrator notifications, and email case file, see [CASE_MANAGEMENT_OPERATIONS.md](CASE_MANAGEMENT_OPERATIONS.md). Legacy 22-site / $25 assumptions below are retained for historical and existing-case compatibility, not the new public offer.
+
+
+
 ## Current state (beta)
 
 The application now supports a managed service campaign with **22 fixed people-search source targets**. Every customer starts with a separate, RLS-isolated case and 22 independent tasks. Existing scanner and self-service removals remain intact.
