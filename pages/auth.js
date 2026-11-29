@@ -1236,6 +1236,56 @@ async function initializeManagedCases(user) {
   });
 }
 
+async function initializeAdminGmail() {
+  const btn=document.getElementById('admin-connect-gmail');
+  const status=document.getElementById('admin-gmail-status');
+  if(!btn||!status||btn.dataset.initialized)return;
+  btn.dataset.initialized='true';
+  const outcome=new URL(window.location.href).searchParams.get('gmail');
+  if(outcome){
+    const messages={
+      connected:'Gmail authorization saved securely. Mailbox monitoring is not active yet.',
+      denied:'Gmail authorization was canceled.',
+      wrongaccount:'Please authorize support@privacyducks.com, not another Google account.',
+      expired:'Connection link expired. Start again.',
+      error:'Gmail authorization was not saved. Try again or review connector settings.'
+    };
+    status.textContent=messages[outcome]||'Gmail authorization was not completed.';
+    const current=new URL(window.location.href);
+    current.searchParams.delete('gmail');
+    window.history.replaceState(null,'',current.toString());
+  }
+  const call=async action=>{
+    const {data,error}=await supabase.functions.invoke('gmail-oauth-start',{
+      method:'POST',body:{action}
+    });
+    if(error||data?.error)throw new Error(data?.error||'Gmail connector is unavailable.');
+    return data;
+  };
+  try{
+    const result=await call('status');
+    if(result.connected){
+      status.textContent='Gmail connected: '+result.email+
+        (result.watch_expires_at?' · Watch expires '+formatDate(result.watch_expires_at):
+        ' · Notification monitoring not yet active');
+      btn.textContent='Reconnect Gmail';
+    }else if(!outcome)status.textContent='Gmail is not connected.';
+  }catch{if(!outcome)status.textContent='Gmail connection status unavailable.';}
+  btn.addEventListener('click',async()=>{
+    btn.disabled=true;status.textContent='Opening secure Google authorization…';
+    try{
+      const result=await call('start');
+      const link=new URL(result.authorization_url);
+      if(link.protocol!=='https:'||link.hostname!=='accounts.google.com')
+        throw new Error('Unexpected Google authorization address.');
+      window.location.assign(link.href);
+    }catch(error){
+      status.textContent=error.message||'Could not start Gmail authorization.';
+      btn.disabled=false;
+    }
+  });
+}
+
 function initializeAdminCaseTools() {
  const form=document.getElementById('admin-case-search-form');
  const input=document.getElementById('admin-case-search');
@@ -1385,6 +1435,7 @@ async function initializeAdminOperations(user) {
   if(role&&!roleError&&nav)nav.hidden=false;
   if(roleError||!role){if(access)access.textContent='Administrator access required.';return;}
   initializeAdminCaseTools();
+  initializeAdminGmail();
   const load=async()=>{
     const {data,error}=await supabase.functions.invoke('case-admin',{method:'POST',body:{action:'list'}});
     if(error||!data){if(access)access.textContent='Could not load administrator queue.';return;}
