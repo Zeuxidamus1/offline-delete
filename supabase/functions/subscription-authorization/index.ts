@@ -16,12 +16,29 @@ Deno.serve(async request=>{
  if(!["sign","revoke"].includes(data?.action))return reply({error:"Invalid action"},400);
  const db=createClient(url,service,{auth:{persistSession:false}});
  const {data:members,error:memberError}=await db.from("customer_memberships")
-  .select("id,plan_code,status,stripe_subscription_id").eq("user_id",user.id)
+  .select("id,plan_code,status,stripe_subscription_id,stripe_customer_id").eq("user_id",user.id)
   .order("created_at",{ascending:false});
  if(memberError)return reply({error:"Membership unavailable"},503);
  const membership=(members||[]).find((m:any)=>m.status==="active");
  if(data.action==="sign"){
   if(!membership?.stripe_subscription_id)return reply({error:"Active, verified subscription required"},403);
+  // A webhook can be delayed. Re-check Stripe before granting removal authorization
+  // or creating a subscription case, even if local membership says active.
+  const stripeSecret=Deno.env.get("STRIPE_SECRET_KEY")||"";
+  if(!stripeSecret)return reply({error:"Subscription verification unavailable"},503);
+  try{
+   const res=await fetch("https://api.stripe.com/v1/subscriptions/"+
+     encodeURIComponent(membership.stripe_subscription_id)+
+     "?expand%5B%5D=latest_invoice",{headers:{Authorization:"Bearer "+stripeSecret}});
+   if(!res.ok)return reply({error:"Subscription verification unavailable"},503);
+   const stripeSubscription=await res.json();
+   if(stripeSubscription.status!=="active"||
+      stripeSubscription.metadata?.user_id!==user.id||
+      stripeSubscription.customer!==membership.stripe_customer_id||
+      stripeSubscription.latest_invoice?.paid!==true||
+      stripeSubscription.latest_invoice?.status!=="paid")
+    return reply({error:"An active paid subscription is required"},403);
+  }catch{return reply({error:"Subscription verification unavailable"},503);}
   const {data:profile,error:profileError}=await db.from("customer_profiles")
     .select("first_name,last_name,consent_to_search").eq("user_id",user.id).maybeSingle();
   if(profileError||!profile?.consent_to_search)return reply({error:"Complete your information"},409);
