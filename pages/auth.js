@@ -1266,9 +1266,16 @@ async function initializeAdminGmail() {
   try{
     const result=await call('status');
     if(result.connected){
-      status.textContent='Gmail connected: '+result.email+
-        (result.watch_expires_at?' · Watch expires '+formatDate(result.watch_expires_at):
-        ' · Notification monitoring not yet active');
+      const watching=result.watch_expires_at&&
+        new Date(result.watch_expires_at).getTime()>Date.now();
+      const parts=['Gmail connected: '+result.email,
+        watching?'Monitoring active until '+new Date(result.watch_expires_at).toLocaleString():
+        'Gmail monitoring is not active'];
+      if(result.last_sync_at)parts.push('Last mailbox sync: '+new Date(result.last_sync_at).toLocaleString());
+      parts.push('Notifications pending: '+(result.pending_notifications||0));
+      parts.push('Provider replies matched: '+(result.case_replies_linked||0));
+      if(result.last_error_code)parts.push('Attention: '+result.last_error_code.replace(/_/g,' '));
+      status.textContent=parts.join(' · ');
       btn.textContent='Reconnect Gmail';
       if(watch){
         watch.hidden=false;
