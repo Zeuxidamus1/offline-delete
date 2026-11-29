@@ -1,0 +1,267 @@
+// End-to-end HTTP contract simulation. Everything runs in memory: NO Stripe, Supabase,
+// network, real cards, or customer accounts are contacted.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createHmac} from 'node:crypto';
+
+const USER='00000000-0000-4000-8000-000000000001';
+const NOW=Math.floor(Date.now()/1000);
+const DAY=86400;
+const env={
+ STRIPE_SECRET_KEY:'sk_test_mock_key',STRIPE_SUBSCRIPTION_WEBHOOK_SECRET:'whsec_mock_secret',
+ STRIPE_BASIC_MONTHLY_PRICE_ID:'price_basic_test',STRIPE_PLUS_MONTHLY_PRICE_ID:'price_plus_test',
+ SUPABASE_URL:'https://fake.supabase.co',SUPABASE_ANON_KEY:'test_anon',
+ SUPABASE_SERVICE_ROLE_KEY:'fake_service_role',SUBSCRIPTION_CHECKOUT_ENABLED:'true',
+ SUBSCRIPTION_FULFILLMENT_APPROVED:'true',SUBSCRIPTION_CANCELLATION_ENABLED:'true',
+ SUBSCRIPTION_AUTO_REFUNDS_ENABLED:'true'
+};
+
+function scene(){
+ const data={
+  customer_plan_selections:[{user_id:USER,plan_code:'basic_monthly'}],
+  customer_profiles:[{user_id:USER,first_name:'Test',last_name:'Customer',consent_to_search:true}],
+  customer_memberships:[],subscription_checkout_attempts:[],
+  subscription_refund_requests:[],subscription_billing_events:[],subscription_cases:[]
+ };
+ let refundPosts=0,checkoutPosts=0,subDeletes=0;
+ const now=Math.floor(Date.now()/1000);
+ const invoice={id:'in_test',subscription:'sub_test',status:'paid',paid:true,
+  billing_reason:'subscription_create',amount_paid:1299,
+  status_transitions:{paid_at:now-2*DAY},payment_intent:'pi_test'};
+ const stripeSub={id:'sub_test',object:'subscription',customer:'cus_test',livemode:false,
+  metadata:{user_id:USER,plan_code:'basic_monthly'},status:'active',cancel_at_period_end:false,
+  canceled_at:null,current_period_end:now+28*DAY,
+  items:{data:[{quantity:1,price:{id:'price_basic_test'}}]},latest_invoice:invoice};
+ const sessions=new Map();
+ const requests=[];
+ const clone=x=>structuredClone(x);
+ function tableQuery(table){
+  const rows=data[table]??(data[table]=[]);
+  let clauses=[],sort=null,operation='select',updates=null;
+  const filter=()=>rows.filter(r=>clauses.every(f=>f(r))).sort((a,b)=>{
+    if(!sort)return 0;
+    const x=a[sort.k],y=b[sort.k];
+    return (x>y?1:x<y?-1:0)*(sort.asc?1:-1);
+  });
+  const query={
+   select(){return query},
+   eq(k,v){clauses.push(r=>r[k]===v);return query},
+   not(k,op,v){if(op==='is')clauses.push(r=>r[k]!==v);return query},
+   is(k,v){clauses.push(r=>r[k]===v);return query},
+   in(k,vals){clauses.push(r=>vals.includes(r[k]));return query},
+   order(k,o={}){sort={k,asc:o.ascending===true};return query},
+   limit(n){clauses.push(()=>true);return query},
+   maybeSingle:async()=>({data:clone(filter()[0]||null),error:null}),
+   single:async()=>({data:clone(filter()[0]||null),error:null}),
+   insert:async x=>{
+    const batch=Array.isArray(x)?x:[x];
+    for(const item of batch){
+     if(table==='subscription_refund_requests'&&
+       rows.some(r=>r.stripe_invoice_id===item.stripe_invoice_id))
+      return {data:null,error:{code:'23505'}};
+     rows.push({id:'row_'+(rows.length+1),requested_at:new Date().toISOString(),...clone(item)});
+    }
+    return {data:null,error:null};
+   },
+   upsert:async (x,options={})=>{
+    const batch=Array.isArray(x)?x:[x],key=options.onConflict;
+    for(const item of batch){
+     const prior=rows.find(r=>key&&r[key]===item[key]);
+     if(prior){if(!options.ignoreDuplicates)Object.assign(prior,clone(item));}
+     else rows.push({id:'row_'+(rows.length+1),...clone(item)});
+    }
+    return {data:null,error:null};
+   },
+   update(x){operation='update';updates=x;return query},
+   then(resolve,reject){
+    const matched=filter();
+    if(operation==='update')for(const r of matched)Object.assign(r,clone(updates));
+    return Promise.resolve({data:operation==='update'?null:clone(matched),error:null}).then(resolve,reject);
+   }
+  };
+  return query;
+ }
+ const createClient=()=>({auth:{getUser:async token=>({data:{user:token==='token'?
+  {id:USER,email:'customer@example.test',is_anonymous:false}:null},error:null})},
+  from:tableQuery});
+ async function fakeFetch(input,init={}){
+  const url=new URL(input);
+  assert.equal(url.hostname,'api.stripe.com','Simulation attempted unexpected network host');
+  const method=init.method||'GET',path=url.pathname;
+  requests.push({method,path,body:init.body?.toString()||'',idempotency:init.headers?.['Idempotency-Key']});
+  const response=(value,status=200)=>new Response(JSON.stringify(value),{
+   status,headers:{'content-type':'application/json'}});
+  if(path==='/v1/prices/price_basic_test')
+   return response({id:'price_basic_test',active:true,currency:'usd',unit_amount:1299,
+    livemode:false,recurring:{interval:'month',interval_count:1}});
+  if(path==='/v1/prices/price_plus_test')
+   return response({id:'price_plus_test',active:true,currency:'usd',unit_amount:1999,
+    livemode:false,recurring:{interval:'month',interval_count:1}});
+  if(path==='/v1/checkout/sessions'&&method==='POST'){
+   checkoutPosts++;
+   const form=new URLSearchParams(init.body);
+   assert.equal(form.get('line_items[0][price]'),'price_basic_test');
+   assert.equal(form.get('line_items[0][quantity]'),'1');
+   assert.equal(form.get('mode'),'subscription');
+   const session={id:'cs_test'+checkoutPosts,status:'open',
+    url:'https://checkout.stripe.com/c/test'+checkoutPosts,
+    customer:'cus_test',client_reference_id:USER,mode:'subscription',
+    metadata:{user_id:USER,plan_code:'basic_monthly'}};
+   sessions.set(session.id,session);
+   return response(session);
+  }
+  if(path.startsWith('/v1/checkout/sessions/')){
+   const id=path.split('/')[4];
+   const session=sessions.get(id)||{
+    id,status:'complete',mode:'subscription',subscription:'sub_test',
+    customer:'cus_test',client_reference_id:USER,
+    metadata:{user_id:USER,plan_code:'basic_monthly'}};
+   if(path.endsWith('/line_items'))
+    return response({data:[{price:{id:'price_basic_test'},quantity:1}]});
+   if(path.endsWith('/expire')){session.status='expired';return response(session);}
+   return response(session);
+  }
+  if(path==='/v1/customers/cus_test')return response({id:'cus_test'});
+  if(path==='/v1/subscriptions/sub_test'){
+   if(method==='DELETE'){
+    subDeletes++;stripeSub.status='canceled';stripeSub.canceled_at=Math.floor(Date.now()/1000);
+   }
+   if(method==='POST'){
+    const form=new URLSearchParams(init.body);
+    if(form.get('cancel_at_period_end')==='true')stripeSub.cancel_at_period_end=true;
+   }
+   return response(stripeSub);
+  }
+  if(path==='/v1/invoices')return response({data:[invoice],has_more:false});
+  if(path==='/v1/invoice_payments')
+   return response({data:[{status:'paid',payment:{type:'payment_intent',
+    payment_intent:'pi_test'}}],has_more:false});
+  if(path==='/v1/payment_intents/pi_test')
+   return response({id:'pi_test',customer:'cus_test',status:'succeeded',latest_charge:'ch_test'});
+  if(path==='/v1/charges/ch_test')
+   return response({id:'ch_test',customer:'cus_test',payment_intent:'pi_test',
+    created:invoice.status_transitions.paid_at,amount:1299,paid:true,
+    amount_refunded:0,refunded:false,currency:'usd'});
+  if(path==='/v1/refunds'&&method==='POST'){
+   refundPosts++;return response({id:'re_test',status:'succeeded'});
+  }
+  if(path==='/v1/refunds/re_test')return response({id:'re_test',status:'succeeded'});
+  throw Error('Unexpected simulated Stripe request: '+method+' '+path);
+ }
+ return {data,invoice,stripeSub,sessions,createClient,fakeFetch,requests,
+  get refundPosts(){return refundPosts},get checkoutPosts(){return checkoutPosts},
+  get subDeletes(){return subDeletes}};
+}
+
+let edgeCounter=0;
+async function loadEdge(name,ctx){
+ const file=path.resolve('supabase/functions',name,'index.ts');
+ let handler=null;
+ globalThis.__pdSimulationCreateClient=ctx.createClient;
+ globalThis.Deno={env:{get:k=>env[k]},serve:fn=>{handler=fn;}};
+ globalThis.fetch=ctx.fakeFetch;
+ const out=await build({entryPoints:[file],bundle:true,write:false,platform:'neutral',
+  format:'esm',logLevel:'silent',plugins:[{
+   name:'fake-supabase',setup(b){
+    b.onResolve({filter:/^npm:@supabase\/supabase-js@/},()=>({path:'supabase',namespace:'pd-fake'}));
+    b.onLoad({filter:/.*/,namespace:'pd-fake'},()=>({
+     contents:'export const createClient = (...args) => globalThis.__pdSimulationCreateClient(...args);',
+     loader:'js'}));
+   }
+  }]});
+ assert.equal(out.errors.length,0);
+ const code=out.outputFiles[0].text;
+ await import('data:text/javascript;base64,'+
+  Buffer.from(code).toString('base64')+'#'+(++edgeCounter));
+ assert.equal(typeof handler,'function',name+' registered a handler');
+ return handler;
+}
+async function call(handler,method='POST',body,headers={}){
+ const res=await handler(new Request('https://fake.supabase.co/functions/v1/fixture',{
+  method,headers:{Authorization:'Bearer token',...headers},
+  ...(body!==undefined?{body:typeof body==='string'?body:JSON.stringify(body)}:{})
+ }));
+ return {status:res.status,body:await res.json()};
+}
+
+test('test-mode checkout blocks all payment access while either refund switch is disabled',async()=>{
+ const ctx=scene(),handler=await loadEdge('subscription-checkout',ctx);
+ const prev=env.SUBSCRIPTION_AUTO_REFUNDS_ENABLED;
+ env.SUBSCRIPTION_AUTO_REFUNDS_ENABLED='false';
+ try{
+  assert.equal((await call(handler,'GET')).body.ready,false);
+  const denied=await call(handler,'POST',{});
+  assert.equal(denied.status,503);
+  assert.equal(ctx.checkoutPosts,0);
+ }finally{env.SUBSCRIPTION_AUTO_REFUNDS_ENABLED=prev;}
+});
+
+test('Basic subscription checkout creates a test-only Stripe session without granting membership',async()=>{
+ const ctx=scene(),handler=await loadEdge('subscription-checkout',ctx);
+ const result=await call(handler,'POST',{});
+ assert.equal(result.status,200);
+ assert.match(result.body.checkout_url,/^https:\/\/checkout\.stripe\.com\//);
+ assert.equal(ctx.checkoutPosts,1);
+ assert.equal(ctx.data.customer_memberships.length,0);
+ assert.equal(ctx.data.subscription_checkout_attempts.length,1);
+});
+
+test('eligible initial payment is refunded once and repeat cancellation is idempotent',async()=>{
+ const ctx=scene();
+ ctx.data.customer_memberships.push({id:'member_test',user_id:USER,status:'active',
+  stripe_subscription_id:'sub_test',stripe_customer_id:'cus_test',created_at:new Date().toISOString()});
+ const handler=await loadEdge('subscription-cancel',ctx);
+ const a=await call(handler,'POST',{});
+ assert.equal(a.status,200);
+ assert.equal(a.body.refund_status,'succeeded');
+ assert.equal(ctx.refundPosts,1);
+ assert.equal(ctx.subDeletes,1);
+ const b=await call(handler,'POST',{});
+ assert.equal(b.status,200);
+ assert.equal(b.body.refund_status,'succeeded');
+ assert.equal(ctx.refundPosts,1);
+ assert.equal(ctx.data.subscription_refund_requests.length,1);
+});
+
+test('renewal after the 5-day window stops future renewals without issuing a refund',async()=>{
+ const ctx=scene();
+ ctx.invoice.billing_reason='subscription_cycle';
+ ctx.invoice.status_transitions.paid_at=Math.floor(Date.now()/1000)-6*DAY;
+ ctx.data.customer_memberships.push({user_id:USER,status:'active',
+  stripe_subscription_id:'sub_test',stripe_customer_id:'cus_test',created_at:new Date().toISOString()});
+ const handler=await loadEdge('subscription-cancel',ctx);
+ const response=await call(handler,'POST',{});
+ assert.equal(response.status,200);
+ assert.equal(response.body.refund_status,'not_eligible');
+ assert.equal(ctx.refundPosts,0);
+ assert.equal(ctx.stripeSub.cancel_at_period_end,true);
+ assert.equal(ctx.subDeletes,0);
+});
+
+test('signed Stripe webhook activates only paid subscriptions; replay is ignored',async()=>{
+ const ctx=scene();
+ ctx.data.subscription_checkout_attempts.push({user_id:USER,plan_code:'basic_monthly',
+  stripe_session_id:'cs_test_completed',stripe_customer_id:'cus_test'});
+ ctx.sessions.set('cs_test_completed',{id:'cs_test_completed',mode:'subscription',status:'complete',
+  subscription:'sub_test',client_reference_id:USER,
+  metadata:{user_id:USER,plan_code:'basic_monthly'}});
+ const handler=await loadEdge('subscription-webhook',ctx);
+ const event=JSON.stringify({id:'evt_test_event',type:'checkout.session.completed',
+  data:{object:{object:'checkout.session',mode:'subscription',
+   subscription:'sub_test',id:'cs_test_completed'}}});
+ const timestamp=Math.floor(Date.now()/1000);
+ const signature=createHmac('sha256',env.STRIPE_SUBSCRIPTION_WEBHOOK_SECRET)
+  .update(timestamp+'.'+event).digest('hex');
+ const headers={'stripe-signature':'t='+timestamp+',v1='+signature};
+ const accepted=await call(handler,'POST',event,headers);
+ assert.equal(accepted.status,200);
+ assert.equal(ctx.data.customer_memberships[0]?.status,'active');
+ const replay=await call(handler,'POST',event,headers);
+ assert.equal(replay.body.duplicate,true);
+ assert.equal(ctx.data.customer_memberships.length,1);
+ const invalid=await call(handler,'POST',event,{'stripe-signature':'t='+timestamp+',v1=bad'});
+ assert.equal(invalid.status,400);
+});
