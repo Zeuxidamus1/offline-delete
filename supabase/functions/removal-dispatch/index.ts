@@ -59,8 +59,28 @@ Deno.serve(async request=>{
      .update({channel:"email",delivery_status:"submitted",delivery_reference:messageId,
        submitted_at:now,updated_at:now})
      .eq("id",job.correspondence_id).eq("delivery_status","awaiting_verified_channel");
-   await db.from("case_site_tasks").update({status:"sent",channel:"email",last_action_at:now,updated_at:now})
-     .eq("case_id",job.case_id).eq("site_slug",job.site_slug);
+   const {data:task}=await db.from("case_site_tasks").update({
+      status:"sent",channel:"email",last_action_at:now,updated_at:now})
+     .eq("case_id",job.case_id).eq("site_slug",job.site_slug)
+     .select("id").maybeSingle();
+   if(task){
+     const {error:mailLogError}=await db.from("case_provider_messages").upsert({
+       case_id:job.case_id,user_id:job.user_id,site_slug:job.site_slug,task_id:task.id,
+       direction:"outbound",external_message_id:messageId,sender_email:from,
+       recipient_email:job.recipient_email,subject:job.request_subject,
+       body_internal:safeBody,suggested_outcome:"unreviewed",review_status:"reviewed",
+       received_at:now
+     },{onConflict:"external_message_id",ignoreDuplicates:true});
+     if(mailLogError){
+       await db.from("case_events").insert({case_id:job.case_id,user_id:job.user_id,
+         site_slug:job.site_slug,event_type:"provider_email_log_attention",
+         detail:"Provider email sent; mailbox threading requires manual review."});
+     }
+   }
+   await db.from("customer_case_updates").insert({
+     case_id:job.case_id,user_id:job.user_id,site_slug:job.site_slug,
+     status:"submitted",message:"Removal request submitted to the provider."
+   });
    await db.from("case_events").insert({case_id:job.case_id,user_id:job.user_id,site_slug:job.site_slug,
       event_type:"automated_request_sent",detail:"An approved privacy request email was accepted by the mail provider."});
    sent++;
