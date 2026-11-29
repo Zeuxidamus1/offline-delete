@@ -28,7 +28,7 @@ test('new subscription checkout stays disabled while legacy paid cases remain su
  const client=read('pages/auth.js');
  const checkout=read('supabase/functions/case-checkout/index.ts');
  assert.ok(client.includes('form.hidden=true; // Legacy one-time order intake must not create new monthly cases.'));
- assert.ok(client.includes("No removal case created yet"));
+ assert.ok(client.includes("casesPanel.hidden=cases.length===0"));
  assert.ok(client.includes("if(intake)intake.hidden=true;"));
  assert.ok(client.includes("Enrollment is not open yet."));
  assert.ok(checkout.includes('BASIC10_FULFILLMENT_APPROVED'));
