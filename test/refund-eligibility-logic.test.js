@@ -48,4 +48,5 @@ test('most recent paid invoice cannot be taken from another Stripe subscription'
  const nested={...ownInitial,subscription:undefined,parent:{subscription_details:{subscription:'sub_test'}}};
  assert.equal(mostRecentPaidInvoice([nested],'sub_test')?.id,ownInitial.id);
  assert.equal(mostRecentPaidInvoice([invoice({paid:false})],'sub_test'),null);
+ assert.equal(mostRecentPaidInvoice([invoice({amount:0})],'sub_test'),null);
 });
