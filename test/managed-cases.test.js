@@ -20,14 +20,14 @@ test('managed service pages exist and do not advertise working checkout',()=>{
  assert.ok(src.includes("'managed.html': page('managed'"));
  assert.ok(src.includes("'admin.html': page('admin'"));
 });
-test('managed case creation requires signed authorization and creates no fake payments',()=>{
+test('new enrollment does not create legacy cases and preserves existing paid case workflow',()=>{
  const js=read('pages/auth.js');
- assert.ok(js.includes("managedConsentStatement"));
+ assert.ok(js.includes("form.hidden=true; // Legacy one-time order intake must not create new monthly cases."));
  assert.ok(js.includes(".from('customer_authorizations')"));
  assert.ok(js.includes(".from('removal_cases')"));
  assert.ok(js.includes("payment_status==='paid'"));
  assert.ok(js.includes("Revoke authorization"));
- assert.ok(js.includes("No case number is issued until payment is confirmed."));
+ assert.ok(js.includes("No removal case created yet"));
 });
 test('admin task updates require server-verified admin role',()=>{
  const api=read('supabase/functions/case-admin/index.ts');
