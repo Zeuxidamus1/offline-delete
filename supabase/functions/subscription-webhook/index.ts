@@ -34,6 +34,36 @@ function scheduleBillingNotices(url:string,service:string){
  }catch{/* Billing reconciliation is the source of truth, not email delivery. */}
 }
 
+
+async function reconcileMonthlyMonitoring(db:any,userId:string,membershipId:string,active:boolean){
+  // Disabled by default. Do not queue paid monitoring before operational approval.
+  try {
+    if(!active){
+      await db.from("monitoring_schedules").update({
+        enabled:false,subscription_active:false,updated_at:new Date().toISOString()
+      }).eq("user_id",userId);
+      return;
+    }
+    if(Deno.env.get("SUBSCRIPTION_MONITORING_ENABLED")!=="true")return;
+    const [profile,authorization,existing]=await Promise.all([
+      db.from("customer_profiles").select("consent_to_search").eq("user_id",userId).maybeSingle(),
+      db.from("subscription_authorizations").select("id").eq("user_id",userId)
+       .eq("membership_id",membershipId).is("revoked_at",null).maybeSingle(),
+      db.from("monitoring_schedules").select("enabled,subscription_active,next_check_at")
+       .eq("user_id",userId).maybeSingle()
+    ]);
+    if(profile.error||authorization.error||existing.error)throw new Error("Monitoring verification unavailable");
+    if(!profile.data?.consent_to_search||!authorization.data)return;
+    if(existing.data?.enabled&&existing.data?.subscription_active)return;
+    const nextAt=existing.data?.next_check_at&&Date.parse(existing.data.next_check_at)>Date.now()?
+      existing.data.next_check_at:new Date(Date.now()+60000).toISOString();
+    const record={user_id:userId,enabled:true,subscription_active:true,
+       next_check_at:nextAt,updated_at:new Date().toISOString()};
+    const {error}=await db.from("monitoring_schedules").upsert(record,{onConflict:"user_id"});
+    if(error)throw error;
+  }catch(err){console.error("subscription_monitoring_sync_failed",String((err as Error)?.message||"unknown"));}
+}
+
 Deno.serve(async request=>{
  if(request.method!=="POST")return respond({error:"Method not allowed"},405);
  const signing=Deno.env.get("STRIPE_SUBSCRIPTION_WEBHOOK_SECRET");
@@ -160,6 +190,12 @@ Deno.serve(async request=>{
   const {error:membershipError}=await db.from("customer_memberships")
     .upsert(fields,{onConflict:"stripe_subscription_id"});
   if(membershipError)return respond({error:"Could not reconcile membership"},503);
+
+  const {data:monitorMembership,error:monitorMembershipError}=await db.from("customer_memberships")
+    .select("id").eq("stripe_subscription_id",subscriptionId).eq("user_id",userId).maybeSingle();
+  if(!monitorMembershipError&&monitorMembership?.id){
+    await reconcileMonthlyMonitoring(db,userId,monitorMembership.id,status==="active");
+  }
   // A lapsed or canceled subscription cannot keep an active subscription case.
   // Preserve the history and case number, but stop pending work.
   if(["canceled","unpaid"].includes(status)){
