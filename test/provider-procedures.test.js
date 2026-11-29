@@ -82,7 +82,7 @@ test('admin tasks surface next action without granting submission permission',()
 test('admin queue shows per-task guidance ahead of manual actions',()=>{
  const js=read('pages/auth.js');
  assert.ok(js.includes('providerTaskGuidance(task.site_slug,channel,letter?.delivery_status,paid,revoked)'));
- assert.ok(js.includes("item.append(title,meta,nextAction,row)"));
+ assert.ok(js.includes("item.append(title,meta,nextAction,prep,row)"));
  assert.ok(js.includes('View provider instructions (not approved for submission)'));
  assert.ok(!js.includes('nextAction.append(record)'));
 });
