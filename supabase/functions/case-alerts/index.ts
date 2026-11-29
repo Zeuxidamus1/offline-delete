@@ -38,7 +38,7 @@ Deno.serve(async request=>{
   .select("id,user_id,case_id,case_number,event_type,title,created_at,email_attempts")
   .is("emailed_at",null).lt("email_attempts",3)
   .order("created_at",{ascending:true}).limit(10);
- if(!system)query=query.eq("user_id",userId!).eq("event_type","profile_submitted");
+ if(!system)query=query.eq("user_id",userId!).in("event_type",["profile_submitted","profile_updated"]);
  const {data:items,error}=await query;
  if(error)return response({error:"Notifications unavailable"},500);
  let sent=0,failed=0;
@@ -47,8 +47,8 @@ Deno.serve(async request=>{
     .update({email_attempts:item.email_attempts+1}).eq("id",item.id)
     .eq("email_attempts",item.email_attempts).is("emailed_at",null).select("id").maybeSingle();
    if(claimError||!claimed)continue;
-   let subject="Privacyducks | New information submitted";
-   let body="A customer has submitted their profile.\n\n";
+   let subject=item.event_type==="profile_updated"?"Privacyducks | Customer information updated":"Privacyducks | New information submitted";
+   let body=item.event_type==="profile_updated"?"A customer has updated their information.\n\n":"A customer has submitted their profile.\n\n";
    if(item.event_type==="payment_confirmed"){
       const {data:paidCase}=await db.from("removal_cases")
        .select("case_number,price_cents,currency,service_type,payment_status,paid_at").eq("id",item.case_id).maybeSingle();
