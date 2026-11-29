@@ -1175,11 +1175,15 @@ async function initializeManagedCases(user) {
   if(!form)return;
   const planButton=document.getElementById('managed-select-basic');
   if(planButton){
-    planButton.disabled=!checkoutReady;
-    planButton.textContent=checkoutReady?'Select Basic':'Enrollment Coming Soon';
+    // The former one-time checkout is legacy-only. New monthly plan enrollment
+    // must wait for subscription-mode Checkout, signed plan terms and webhook support.
+    planButton.disabled=true;
+    planButton.textContent='Enrollment Coming Soon';
   }
   const intake=document.getElementById('managed-intake');
   planButton?.addEventListener('click',()=>{
+    // Never activate the legacy one-time order through a proposed monthly plan.
+    return;
     if(!checkoutReady)return;
     if(!profile?.first_name||!profile?.last_name||!profile.consent_to_search){
       if(feedback)feedback.textContent='Complete My Information before selecting a plan.';
