@@ -159,11 +159,14 @@ Deno.serve(async req=>{
    const auditMap=new Map((auditResult.data||[]).map(item=>[item.site_slug,item]));
    const names=new Map((siteResult.data||[]).map(item=>[item.slug,item.name]));
    const order=new Map((positionsResult.data||[]).map(item=>[item.site_slug,item.position]));
+   // Legacy managed_22 sites appear first, followed by newly added providers.
+   // Listing research sites does not authorize customer fulfillment or email delivery.
    const rows=(registryResult.data||[])
-     .filter(item=>order.has(item.site_slug))
+     .filter(item=>names.has(item.site_slug))
      .map(item=>({...item,name:names.get(item.site_slug)||item.site_slug,
-       position:order.get(item.site_slug),audit:auditMap.get(item.site_slug)||null}))
-     .sort((a,b)=>a.position-b.position);
+       position:order.get(item.site_slug)??null,audit:auditMap.get(item.site_slug)||null}))
+     .sort((a,b)=>(a.position??10000)-(b.position??10000)||
+       String(a.name).localeCompare(String(b.name)));
    return response({items:rows});
  }
  if(body.action==="save_submission_audit"){
