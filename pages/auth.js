@@ -1263,6 +1263,49 @@ async function initializeManagedCases(user) {
   const selectionFeedback=document.getElementById('plan-selection-feedback');
   const selectionButtons=[basicSelectionButton,plusSelectionButton];
   const planName=code=>code==='plus_monthly'?'Plus':'Basic';
+  const onboardingPanel=document.getElementById('enrollment-next');
+  const onboardingPlan=document.getElementById('enrollment-selected-plan');
+  const onboardingStatus=document.getElementById('enrollment-next-status');
+  const onboardingAction=document.getElementById('enrollment-next-action');
+  const profileComplete=Boolean(profile?.first_name&&profile?.last_name&&profile?.consent_to_search);
+  function updateOnboarding(code) {
+    if(!onboardingPanel)return;
+    onboardingPanel.hidden=!code;
+    if(!code)return;
+    if(onboardingPlan)onboardingPlan.textContent=code==='plus_monthly'?'Plus · $19.99/month':'Basic · $12.99/month';
+    const isSubscribed=membership&&['active','trialing'].includes(membership.status);
+    const hasAuthorizedCase=cases.some(c=>c.payment_status==='paid'&&authorizations.some(auth=>auth.id===c.authorization_id&&auth.signed_at&&!auth.revoked_at));
+    for(const [id,done] of [
+      ['enrollment-stage-plan',true],
+      ['enrollment-stage-profile',profileComplete],
+      ['enrollment-stage-payment',Boolean(isSubscribed)],
+      ['enrollment-stage-authorization',hasAuthorizedCase]
+    ]) {
+      const item=document.getElementById(id);
+      if(item)item.classList.toggle('is-complete',done);
+    }
+    if(onboardingAction)onboardingAction.hidden=true;
+    if(!profileComplete){
+      if(onboardingStatus)onboardingStatus.textContent='Complete your information';
+      if(onboardingAction){
+        onboardingAction.hidden=false;
+        onboardingAction.textContent='Complete My Information';
+        onboardingAction.href='./profile.html?onboarding=1';
+      }
+    }else if(!isSubscribed){
+      if(onboardingStatus)onboardingStatus.textContent='Payment unavailable. Enrollment is not open yet.';
+    }else if(!hasAuthorizedCase){
+      if(onboardingStatus)onboardingStatus.textContent='Authorization pending. Signing opens when enrollment is ready.';
+    }else{
+      if(onboardingStatus)onboardingStatus.textContent='Your paid case is available below.';
+      if(onboardingAction){
+        onboardingAction.hidden=false;
+        onboardingAction.textContent='View My Cases';
+        onboardingAction.href='#managed-cases-panel';
+      }
+    }
+  }
+
   const showSelectedPlan=code=>{
     for(const [button,planCode] of [
       [basicSelectionButton,'basic_monthly'],
@@ -1273,6 +1316,7 @@ async function initializeManagedCases(user) {
       button.setAttribute('aria-pressed',String(selected));
       button.closest('.plan-compare-card')?.classList.toggle('is-selected',selected);
     }
+    updateOnboarding(code);
     if(selectionFeedback){
       selectionFeedback.hidden=!code;
       selectionFeedback.textContent=code
@@ -1299,6 +1343,13 @@ async function initializeManagedCases(user) {
         .select('plan_code').single());
       if(error)throw error;
       showSelectedPlan(data.plan_code);
+      if(!profileComplete){
+        window.location.assign('./profile.html?onboarding=1');
+        return;
+      }
+      if(onboardingPanel&&!onboardingPanel.hidden){
+        onboardingPanel.scrollIntoView({behavior:'smooth',block:'nearest'});
+      }
       if(membership&&['active','trialing'].includes(membership.status)&&selectionFeedback){
         selectionFeedback.textContent+=' Your existing subscription is unchanged.';
       }
