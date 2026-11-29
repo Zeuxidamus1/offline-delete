@@ -433,7 +433,7 @@ test('transactional email worker cannot be triggered by unauthorized customers',
 test('internal service may examine email queue but missing sender leaves it unsent',async()=>{
  const ctx=scene(),handler=await loadEdge('subscription-billing-notifications',ctx);
  const result=await call(handler,'POST',{},
-  {authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY});
+  {Authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY});
  assert.equal(result.status,200);
  assert.equal(result.body.configured,false);
  assert.equal(result.body.sent,0);
