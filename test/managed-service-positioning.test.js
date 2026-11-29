@@ -79,3 +79,17 @@ test('proposed monthly plans cannot accidentally start the old one-time checkout
  assert.ok(js.includes("Customer number: '+profile.customer_number"));
  assert.ok(managed.includes('id="managed-customer-number"'));
 });
+
+test('dashboard shows one contextual onboarding step without inventing case progress',()=>{
+  const {pages}=extractBuild();
+  const dashboard=pages.dashboard;
+  assert.ok(dashboard.includes('id="dashboard-next-step-panel"'));
+  assert.ok(dashboard.includes('id="dashboard-next-step-detail"'));
+  assert.ok(dashboard.includes('id="dashboard-next-step-link"'));
+  assert.ok(dashboard.includes('id="dashboard-customer-number"'));
+  const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
+  assert.ok(js.includes("appText('dashboard-customer-number'"));
+  assert.ok(js.includes("const nextAction=!complete"));
+  assert.ok(js.includes("New subscriptions are not open yet."));
+  assert.ok(js.includes("paid.length"));
+});
