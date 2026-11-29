@@ -34,6 +34,8 @@ test('proposed prices do not act as payment buttons or active site coverage clai
   const pricing=home.slice(home.indexOf('id="pricing"'));
   assert.ok(!pricing.includes('checkout.stripe.com'));
   assert.ok(!pricing.includes('<button'));
+  assert.ok(pricing.includes('data-choose-plan="basic_monthly"'));
+  assert.ok(pricing.includes('data-choose-plan="plus_monthly"'));
 });
 
 test('customer dashboard has one action and removes redundant paid-case cards',()=>{
@@ -102,20 +104,19 @@ test('side-by-side Basic and Plus comparison displays all inclusions and exclusi
  assert.ok(js.includes("Payment unavailable. Enrollment is not open yet."));
  assert.ok(js.includes("hasAuthorizedCase"));
  assert.ok(managed.includes('aria-pressed="false"'));
- assert.equal((managed.match(/class="plan-feature plan-feature-included"/g)||[]).length,11);
- assert.equal((managed.match(/class="plan-feature plan-feature-excluded"/g)||[]).length,5);
+ assert.equal((managed.match(/class="plan-feature plan-feature-included"/g)||[]).length,6);
+ assert.equal((managed.match(/class="plan-feature plan-feature-excluded"/g)||[]).length,1);
  assert.ok(managed.includes('aria-label="Included">✓'));
  assert.ok(managed.includes('aria-label="Not included">✕'));
  for(const feature of [
-  '50+ public information sites (planned)',
-  'Multiple emails, addresses & phone numbers',
-  'Recurring removals',
-  '5 custom website URL reviews / month',
-  'Priority request processing',
-  'Search engine cleanup assistance',
-  'Detailed monthly reports',
-  'Priority customer support'
+  'Managed requests at approved people-search providers',
+  'Case progress and submission tracking',
+  'Recurring indexed checks while your authorized subscription remains active',
+  'Up to five custom website URL reviews each billing period',
+  'Tracking for custom website review requests'
  ]) assert.ok(managed.includes(feature),feature);
+ for(const unbuilt of ['50+ public information sites (planned)','Multiple emails, addresses & phone numbers','Priority request processing','Detailed monthly reports'])
+   assert.ok(!managed.includes(unbuilt),'unverified claim: '+unbuilt);
  assert.ok(managed.includes('Enrollment not open yet'));
  assert.ok(!managed.includes('Coverage and premium features are planned.'));
  assert.ok(!managed.includes('checkout.stripe.com'));
