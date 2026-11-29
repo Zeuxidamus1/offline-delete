@@ -30,7 +30,7 @@ test('new subscription checkout stays disabled while legacy paid cases remain su
  assert.ok(client.includes('form.hidden=true; // Legacy one-time order intake must not create new monthly cases.'));
  assert.ok(client.includes("casesPanel.hidden=cases.length===0"));
  assert.ok(client.includes("if(intake)intake.hidden=true;"));
- assert.ok(client.includes("Enrollment is not open yet."));
+ assert.ok(client.includes("setPlanSelection('basic')"));
  assert.ok(checkout.includes('BASIC10_FULFILLMENT_APPROVED'));
  assert.ok(checkout.includes('caseRow.service_type!=="basic_10"'));
  assert.ok(checkout.includes('caseRow.price_cents!==2499'));
