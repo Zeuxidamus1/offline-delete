@@ -16,7 +16,7 @@ test('managed service pages exist and do not advertise working checkout',()=>{
  }
  assert.ok(!pages.managed.includes('22 Covered Websites'));
  assert.ok(!pages.managed.includes('managed-covered-sites'));
- assert.ok(pages.managed.includes('Secure checkout is available only after the payment provider is configured.'));
+ assert.ok(pages.managed.includes('Checkout is not open for new orders.'));
  assert.ok(src.includes("'managed.html': page('managed'"));
  assert.ok(src.includes("'admin.html': page('admin'"));
 });
@@ -114,9 +114,9 @@ test('home has one graphic in the hero, detailed service steps below, and no top
  const nav=src.slice(navStart,navEnd);
  assert.ok(home.includes('class="privacy-process"'));
  assert.ok(home.includes('What happens after you get started'));
- assert.ok(home.includes('Authorize your removal case'));
- assert.ok(home.includes('We prepare and handle requests'));
- assert.ok(home.includes('Follow progress in your dashboard'));
+ assert.ok(home.includes('Give us permission to help'));
+ assert.ok(home.includes('We do the research and submissions'));
+ assert.ok(home.includes('Track verified results'));
  assert.ok(!nav.includes('href="./home.html#how-it-works"'));
  assert.ok(home.includes('Open dashboard'));
 });
@@ -197,7 +197,7 @@ test('public FAQ has dedicated expandable question cards, founder information an
  assert.ok(build.includes("Who owns PrivacyDucks?"));
  assert.ok(build.includes("founded by Jacob Russo"));
  assert.ok(build.includes("a decade of law enforcement experience"));
- assert.ok(build.includes("one-time managed removal case"));
+ assert.ok(build.includes('These are proposed launch prices, not active checkout options'));
  assert.ok(build.includes("Which websites does PrivacyDucks cover?"));
  assert.ok(!build.includes("Does PrivacyDucks remove listings automatically?"));
  assert.ok(client.includes("(page === 'home' || page === 'why' || page === 'faq') && !user"));
