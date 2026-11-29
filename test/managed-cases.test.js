@@ -231,7 +231,7 @@ test('277 people-search research sources are prioritized before the remaining br
  assert.ok(rendered.includes('<option value="People Search Site" selected>People Search Site</option>'));
  assert.ok(rendered.includes('id="provider-wave"'));
  assert.ok(js.includes("source_category==='People Search Site'"));
- assert.ok(js.includes("new Set(people.map(x=>x.canonical_hostname))"));
+ assert.ok(js.includes("const researchedPeople=people.filter("));
  assert.ok(js.includes("duplicate_of_source_row"));
  assert.ok(js.includes("item.priority_wave"));
  assert.ok(admin.includes("order(\"priority_wave\",{ascending:true})"));
