@@ -1002,6 +1002,7 @@ async function initializeManagedCases(user) {
   }
   const profile=profiles.data;
   appText('managed-customer-number',profile?.customer_number?'Customer number: '+profile.customer_number:'Customer number issued when you complete your profile.');
+  let membership=null;
   // Memberships are service-written by verified billing webhooks. Do not infer
   // subscription entitlement from payment-return URL parameters.
   try{
@@ -1009,7 +1010,7 @@ async function initializeManagedCases(user) {
       .select('plan_code,status,current_period_end,cancel_at_period_end,created_at')
       .eq('user_id',user.id).order('created_at',{ascending:false}).limit(1));
     if(membershipError)throw membershipError;
-    const membership=memberships?.[0];
+    membership=memberships?.[0]||null;
     const label=membership?.plan_code==='plus_monthly'?'Plus':'Basic';
     const statusText=!membership
       ?'Subscription: No active monthly subscription'
@@ -1205,66 +1206,45 @@ async function initializeManagedCases(user) {
   const planButton=document.getElementById('managed-select-basic');
   const plusButton=document.getElementById('managed-select-plus');
   const planPreview=document.getElementById('managed-plan-preview');
-  const showPlan=plan=>{
+  const intake=document.getElementById('managed-intake');
+  if(intake)intake.hidden=true;
+  form.hidden=true; // Legacy one-time order intake must not create new monthly cases.
+  const profileComplete=Boolean(profile?.first_name&&profile?.last_name&&profile?.consent_to_search);
+  const hasPaidCase=cases.some(c=>c.payment_status==='paid');
+  const activeMembership=membership&&['active','trialing'].includes(membership.status);
+  const renderEnrollment=plan=>{
     const plus=plan==='plus';
     if(planButton)planButton.setAttribute('aria-pressed',String(!plus));
     if(plusButton)plusButton.setAttribute('aria-pressed',String(plus));
     if(planPreview)planPreview.textContent=plus
       ?'Plus: All Basic services plus customer-submitted website links for review. Proposed at $19.99 per month. Enrollment is not open yet.'
       :'Basic: Standard supported removals, monitoring, and case tracking. Proposed at $12.99 per month. Enrollment is not open yet.';
+    appText('enroll-plan-status',(plus?'Plus · $19.99':'Basic · $12.99')+' monthly plan preview');
+    appText('enroll-profile-status',profileComplete?'Information complete':'Personal information not yet complete');
+    appText('enroll-payment-status',activeMembership
+      ?'Existing '+(membership.plan_code==='plus_monthly'?'Plus':'Basic')+' subscription: '+membership.status
+      :'New subscription enrollment is not open');
+    appText('enroll-authorization-status',activeMembership
+      ?'New case authorization must be signed separately':'Required once subscription enrollment opens');
+    appText('enroll-case-status',hasPaidCase
+      ?'Existing cases are available in My Cases below'
+      :'No removal case created yet');
+    const next=document.getElementById('enroll-next-message');
+    const nextLink=document.getElementById('enroll-next-link');
+    if(!profileComplete){
+      if(next)next.textContent='Complete your information to prepare for enrollment. No subscription or case will be created yet.';
+      if(nextLink){nextLink.hidden=false;nextLink.href='./profile.html';nextLink.textContent='Complete My Information';}
+    }else if(hasPaidCase){
+      if(next)next.textContent='Your information is saved. You can review your existing case history below while new plans are being prepared.';
+      if(nextLink){nextLink.hidden=false;nextLink.href='#managed-cases-list';nextLink.textContent='View My Cases';}
+    }else{
+      if(next)next.textContent='Your information is ready. Compare Basic and Plus while subscription enrollment is being finalized.';
+      if(nextLink)nextLink.hidden=true;
+    }
   };
-  planButton?.addEventListener('click',()=>showPlan('basic'));
-  plusButton?.addEventListener('click',()=>showPlan('plus'));
-  // The former one-time intake stays hidden: monthly enrollment requires
-  // subscription checkout and a separate verified billing webhook.
-  const intake=document.getElementById('managed-intake');
-  if(intake)intake.hidden=true;
-  const nameField=document.getElementById('managed-signed-name');
-  if(profile?.first_name && profile?.last_name){
-    nameField.placeholder='Type '+profile.first_name+' '+profile.last_name;
-  }
-  const currentOpen=cases.find(c=>c.status==='draft'||c.status==='awaiting_payment');
-  if(currentOpen){
-    form.hidden=true;
-
-    if(intake)intake.hidden=true;
-    if(feedback && checkoutMessage!=='success' && checkoutMessage!=='cancelled'){
-      feedback.textContent=currentOpen.status==='awaiting_payment'
-        ?'Payment pending. Open your order to view checkout status.'
-        :checkoutReady?'Order ready. Open your order to pay securely.'
-        :'Order saved. Checkout is not available yet.';
-    }
-    return;
-  }
-  if(!profile?.first_name||!profile?.last_name||!profile.consent_to_search){
-    const button=document.getElementById('managed-create-case');button.disabled=true;
-
-    if(feedback)feedback.textContent='Complete your profile and enable search authorization before starting a case.';
-    return;
-  }
-  form.addEventListener('submit',async event=>{
-    event.preventDefault();
-    const signed=nameField.value.trim().replace(/\s+/g,' ');
-    const expected=(profile.first_name+' '+profile.last_name).trim().replace(/\s+/g,' ');
-    if(signed.toLocaleLowerCase()!==expected.toLocaleLowerCase()){
-      feedback.textContent='Enter your legal name exactly as shown on your profile.';return;
-    }
-    if(!document.getElementById('managed-consent').checked)return;
-    const button=document.getElementById('managed-create-case');
-    button.disabled=true;feedback.textContent='Saving authorization…';
-    try{
-      const {data:authorization,error:authError}=await withTimeout(supabase.from('customer_authorizations')
-        .insert({user_id:user.id,signed_name:signed,consent_text:managedConsentStatement})
-        .select('id').single());
-      if(authError||!authorization)throw new Error('Unable to save your authorization.');
-      const {data:caseRow,error:caseError}=await withTimeout(supabase.from('removal_cases')
-        .insert({user_id:user.id,authorization_id:authorization.id,service_type:'basic_10',price_cents:2499})
-        .select('id,status').single());
-      if(caseError||!caseRow)throw new Error('Authorization saved, but the case could not be created. Please retry.');
-      feedback.textContent='Order saved. No case number is issued until payment is confirmed.';
-      window.location.reload();
-    }catch(err){feedback.textContent=err.message||'Unable to save case.';button.disabled=false;}
-  });
+  planButton?.addEventListener('click',()=>renderEnrollment('basic'));
+  plusButton?.addEventListener('click',()=>renderEnrollment('plus'));
+  renderEnrollment('basic');
 }
 
 async function initializeAdminGmail() {
