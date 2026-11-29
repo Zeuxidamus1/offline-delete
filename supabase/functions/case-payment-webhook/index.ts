@@ -70,5 +70,15 @@ Deno.serve(async request=>{
  const {error:receiptError}=await db.from("case_payment_events")
    .upsert({stripe_event_id:event.id,case_id:caseId,event_type:event.type},{onConflict:"stripe_event_id",ignoreDuplicates:true});
  if(receiptError)return reply({error:"Could not store payment receipt"},500);
+ // Case number and minimal alert are created by DB triggers after verified payment.
+ // Email is best-effort and never changes the payment outcome.
+ try{
+   await fetch(url+"/functions/v1/case-alerts",{
+    method:"POST",
+    headers:{"Authorization":"Bearer "+service,"apikey":service,"Content-Type":"application/json"},
+    body:"{}",
+    signal:AbortSignal.timeout(3000)
+   });
+ }catch{}
  return reply({received:true});
 });
