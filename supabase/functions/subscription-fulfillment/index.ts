@@ -150,11 +150,10 @@ Deno.serve(async request=>{
   const beginning=new Date(start*1000).toISOString();
   // Unique billing-period slots prevent concurrent requests from bypassing the five-review cap.
   for(let slot=1;slot<=5;slot++){
-   const {data,error}=await db.from("subscription_custom_requests")
+   const {error}=await db.from("subscription_custom_requests")
      .insert({case_id:ownership.c.id,user_id:user.id,listing_url:listingUrl,site_name:siteName,
-      customer_note:note,billing_period_start:beginning,slot,status:"review_needed"})
-     .select("id").single();
-   if(!error&&data)return respond({accepted:true,review_id:data.id,status:"review_needed"});
+      customer_note:note,billing_period_start:beginning,slot,status:"review_needed"});
+   if(!error)return respond({accepted:true,status:"review_needed"});
    if(error?.code!=="23505")return respond({error:"Could not save the review request"},503);
   }
   return respond({error:"Five URLs have already been requested this billing period or the link was submitted before"},409);
