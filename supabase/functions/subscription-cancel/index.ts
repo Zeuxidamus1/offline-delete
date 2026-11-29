@@ -40,7 +40,7 @@ Deno.serve(async request=>{
   if(sub.metadata?.user_id!==user.id||sub.customer!==membership.stripe_customer_id)
    return reply({error:"Subscription account mismatch"},409);
   if(sub.status==="canceled")return reply({canceled:true,refund_status:"unknown",message:"Subscription already canceled. Contact support for refunds."});
-  if(sub.cancel_at_period_end)return reply({canceled:true,refund_status:"not_requested",message:"Cancellation already scheduled."});
+  // A cancellation previously scheduled in Stripe must not prevent a timely refund request.
   const invoices:any=await stripe("invoices?subscription="+encodeURIComponent(subId)+"&limit=10",key);
   const paid=(invoices.data||[]).filter((inv:any)=>inv.status==="paid"&&inv.paid===true)
     .sort((a:any,b:any)=>(stamp(b.status_transitions?.paid_at)||0)-(stamp(a.status_transitions?.paid_at)||0));
@@ -80,9 +80,11 @@ Deno.serve(async request=>{
     new URLSearchParams({invoice_now:"false",prorate:"false"}),
     "pd-cancel-v1-"+subId);
   }else{
-   await stripe("subscriptions/"+encodeURIComponent(subId),key,"POST",
-    new URLSearchParams({cancel_at_period_end:"true"}),
-    "pd-cancel-at-end-v1-"+subId);
+   if(!sub.cancel_at_period_end){
+    await stripe("subscriptions/"+encodeURIComponent(subId),key,"POST",
+     new URLSearchParams({cancel_at_period_end:"true"}),
+     "pd-cancel-at-end-v1-"+subId);
+   }
    return reply({canceled:true,refund_status:"not_eligible",
     message:"Subscription will end at the end of the paid period. This charge is outside the standard refund window."});
   }
