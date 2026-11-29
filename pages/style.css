@@ -698,6 +698,11 @@ body[data-page="scan-results"] .manual-listing-form button:hover:not(:disabled),
 }
 
 
+.provider-wave-overview { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.7rem; margin:1rem 0 1.1rem; }
+.provider-wave-overview > div { border:1px solid #d3e2d8; background:#f7fbf8; border-radius:.8rem; padding:.8rem .9rem; display:grid; gap:.2rem; }
+.provider-wave-overview span { color:#526d5e; font-size:.8rem; line-height:1.25; }
+.provider-wave-overview strong { color:#193d2d; font-size:1.6rem; line-height:1.15; }
+@media(max-width:700px){.provider-wave-overview {grid-template-columns:repeat(2,minmax(0,1fr));}}
 /* Admin-only provider research catalog; not production source coverage. */
 .provider-research-controls {display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr); gap:.5rem 1rem; margin:1.1rem 0;}
 .provider-research-controls label {font-size:.82rem; font-weight:650; color:#3c6150;}
