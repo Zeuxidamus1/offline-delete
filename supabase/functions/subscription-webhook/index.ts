@@ -46,6 +46,39 @@ Deno.serve(async request=>{
    .select("stripe_event_id").eq("stripe_event_id",event.id).maybeSingle();
  if(doneError)return respond({error:"Unable to check event history"},503);
  if(done)return respond({received:true,duplicate:true});
+ // Refunds may be asynchronous. Always retrieve the current Stripe refund state
+ // before changing a customer's payment record (events can arrive out of order).
+ if(["refund.created","refund.updated","refund.failed"].includes(event.type)){
+  const object=event.data?.object;
+  if(object?.object!=="refund"||typeof object.id!=="string"||
+     !/^re_[A-Za-z0-9]+$/.test(object.id))
+   return respond({received:true,ignored:true});
+  try{
+   const refund:any=await stripeGet("refunds/"+encodeURIComponent(object.id),secret);
+   const invoiceId=refund.metadata?.invoice_id,subId=refund.metadata?.subscription_id;
+   if(!/^in_[A-Za-z0-9]+$/.test(String(invoiceId))||
+      !/^sub_[A-Za-z0-9]+$/.test(String(subId)))
+    return respond({received:true,ignored:true});
+   const {data:record,error:recordError}=await db.from("subscription_refund_requests")
+    .select("id,user_id,stripe_subscription_id,stripe_refund_id")
+    .eq("stripe_invoice_id",invoiceId).maybeSingle();
+   if(recordError)return respond({error:"Refund lookup failed"},503);
+   if(!record||record.stripe_subscription_id!==subId||
+      (record.stripe_refund_id&&record.stripe_refund_id!==refund.id))
+    return respond({received:true,ignored:true});
+   const state=refund.status==="succeeded"?"succeeded":
+     refund.status==="pending"?"submitted":"review_required";
+   const {error:updateError}=await db.from("subscription_refund_requests")
+     .update({status:state,stripe_refund_id:refund.id,updated_at:new Date().toISOString()})
+     .eq("id",record.id).eq("user_id",record.user_id);
+   if(updateError)return respond({error:"Could not reconcile refund status"},503);
+   const {error:receiptError}=await db.from("subscription_billing_events")
+    .insert({stripe_event_id:event.id,event_type:event.type,subscription_id:subId});
+   if(receiptError&&receiptError.code!=="23505")
+    return respond({error:"Could not record refund event"},503);
+   return respond({received:true,refund_status:state});
+  }catch{return respond({error:"Refund reconciliation temporarily unavailable"},503);}
+ }
  let subscriptionId:string|null=null;
  let checkoutSession:string|null=null;
  const object=event.data?.object||{};
