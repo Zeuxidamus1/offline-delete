@@ -90,9 +90,10 @@ Deno.serve(async request=>{
  if(scanError||!scan)return json({error:"Could not create scan"},500);
  try{
    const {data:previous,error:previousError}=await db.from("privacy_findings")
-    .select("source_name,listing_url").eq("user_id",user.id);
+    .select("id,source_name,listing_url,match_status,match_evidence").eq("user_id",user.id);
    if(previousError)throw new Error("Could not fetch previous findings");
-   const prior=new Set((previous||[]).map((item:{source_name:string;listing_url:string})=>item.source_name+"|"+item.listing_url));
+   const prior=new Map((previous||[]).map((item:{id:string;source_name:string;listing_url:string;match_status:string;match_evidence:string})=>[item.source_name+"|"+item.listing_url,item]));
+   const upgraded:{id:string;match_evidence:string}[]=[];
    const outcomes:Awaited<ReturnType<typeof discover>>[]=[];
    for(let i=0;i<indexed.length;i+=3){
      const batch=await Promise.all(indexed.slice(i,i+3).map(site=>discover(site,profile as Profile,key)));
@@ -105,8 +106,13 @@ Deno.serve(async request=>{
      for(const candidate of item.urls){
        const href=candidate.url;
        const id=item.site.name+"|"+href;
-       if(prior.has(id))continue;
-       prior.add(id);newCount++;
+       if(prior.has(id)){
+         const existing=prior.get(id);
+         if(existing?.match_status==="possible" && existing.match_evidence==="legacy_unverified")
+           upgraded.push({id:existing.id,match_evidence:candidate.match_evidence});
+         continue;
+       }
+       prior.set(id,{id:"",source_name:item.site.name,listing_url:href,match_status:"possible",match_evidence:candidate.match_evidence});newCount++;
        newFindings.push({user_id:user.id,scan_id:scan.id,source_name:item.site.name,
          listing_url:href,match_status:"possible",match_evidence:candidate.match_evidence});
      }
@@ -116,6 +122,13 @@ Deno.serve(async request=>{
    for(const site of sites as Site[]){
      if(site.search_mode==="manual_only") checks.push({user_id:user.id,scan_id:scan.id,
        site_slug:site.slug,status:"manual_required",findings_count:0});
+   }
+   for(const candidate of upgraded){
+     const {error:upgradeError}=await db.from("privacy_findings")
+       .update({match_evidence:candidate.match_evidence}).eq("user_id",user.id)
+       .eq("id",candidate.id).eq("match_status","possible")
+       .eq("match_evidence","legacy_unverified");
+     if(upgradeError)throw new Error("Unable to revalidate earlier candidate");
    }
    if(newFindings.length){
      const {error:writeError}=await db.from("privacy_findings").upsert(newFindings,
