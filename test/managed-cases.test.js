@@ -102,3 +102,21 @@ test('paid case preparation exposes manual form links and records submission evi
  assert.ok(js.includes('Official Removal Form'));
  assert.ok(js.includes('Record Manual Submission'));
 });
+
+test('home has one graphic in the hero, detailed service steps below, and no top How It Works link',()=>{
+ const src=read('build-pages.mjs');
+ const marker='const homeMarkup = ';
+ const start=src.indexOf(marker)+marker.length;
+ const end=src.indexOf(';\nconst homeStyle',start);
+ const home=JSON.parse(src.slice(start,end));
+ const navStart=src.indexOf('const homeNavigation = ')+ 'const homeNavigation = '.length;
+ const navEnd=src.indexOf(';\n\nconst profileMarkup',navStart);
+ const nav=JSON.parse(src.slice(navStart,navEnd));
+ assert.ok(home.includes('class="privacy-process"'));
+ assert.ok(home.includes('What happens after you get started'));
+ assert.ok(home.includes('Authorize your removal case'));
+ assert.ok(home.includes('We prepare and handle requests'));
+ assert.ok(home.includes('Follow progress in your dashboard'));
+ assert.ok(!nav.includes('How It Works'));
+ assert.ok(home.includes('Open dashboard'));
+});
