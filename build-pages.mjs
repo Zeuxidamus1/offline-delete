@@ -98,7 +98,6 @@ const protectionBenefits = [
 const protectionFeatures = [
   {id:'broker-removal',name:'Private data broker removal',status:'Available',icon:'shield',description:'We prepare and manage authorized opt-out requests for supported broker and people-search listings.'},
   {id:'people-search',name:'People search sites',status:'Available',icon:'search',description:'Our managed workflow tracks 22 supported sources, with different removal steps for different providers.'},
-  {id:'family-removal',name:'Family data removal',status:'Planned',icon:'users',description:'A shared family plan is not offered yet. Each adult must authorize requests for their own information.'},
   {id:'custom-removal',name:'Custom data removal',status:'Available',icon:'link',description:'Paid customers may submit up to 10 additional public listing URLs per case for manual review.'},
   {id:'automated-removal',name:'Automated data removal',status:'Partial',icon:'refresh',description:'Request preparation and follow-up scheduling are automated. Many broker submissions still require manual steps.'},
   {id:'identity-protection',name:'Identity theft protection',status:'Not included',icon:'lock',description:'Reducing public exposure may lower some risks, but we do not provide identity monitoring, fraud insurance or credit protection.'},
