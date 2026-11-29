@@ -25,10 +25,10 @@ test('public home clearly describes done-for-you rather than user-led scanning',
 
 test('proposed prices do not act as payment buttons or active site coverage claims',()=>{
   const {home}=extractBuild();
-  assert.match(home,/\$24\.99/);
-  assert.match(home,/\$8\.99/);
-  assert.match(home,/Coming soon/);
-  assert.match(home,/In development/);
+  assert.match(home,/\$12\.99/);
+  assert.match(home,/\$19\.99/);
+  assert.match(home,/Enrollment not yet open/);
+  assert.match(home,/Proposed plan/);
   assert.match(home,/Enrollment opens after launch/);
   assert.ok(!home.includes('Additional subscription packages are under evaluation'));
   const pricing=home.slice(home.indexOf('id="pricing"'));
@@ -62,7 +62,7 @@ test('new orders stay closed while existing paid customers retain case tools',()
 
 test('FAQ differentiates planned coverage and recurring services from active plans',()=>{
   const {src}=extractBuild();
-  assert.ok(src.includes('These are proposed launch prices, not active checkout options'));
-  assert.ok(src.includes('Recurring monitoring and repeat requests are planned for subscription services'));
-  assert.ok(src.includes('The planned paid packages for 10, 20, 35 or 50 providers will not launch'));
+  assert.ok(src.includes('Subscription checkout is not yet open'));
+  assert.ok(src.includes('Recurring monitoring and repeat removal requests are planned while a subscription is active'));
+  assert.ok(src.includes('Sites under research are not yet supported removal sites'));
 });
