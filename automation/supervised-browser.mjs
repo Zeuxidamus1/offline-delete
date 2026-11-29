@@ -25,7 +25,7 @@ export function vettedUrl(value){
   return url.href;
 }
 export function isSubmissionAction(label){
-  return /(?:^|\\b)(?:submit|send|remove|confirm|verify|complete|finish|delete|continue)(?:\\b|$)/i.test(String(label));
+  return /(?:^|\b)(?:submit|send|remove|confirm|verify|complete|finish|delete|continue)(?:\b|$)/i.test(String(label));
 }
 export async function startSupervisedSession(providerUrl){
   const url=vettedUrl(providerUrl);
