@@ -22,7 +22,7 @@ test('subscription checkout is separate, authenticated, gated, priced on the ser
  assert.ok(js.includes('mode:"subscription"'));
  assert.ok(js.includes('price.unit_amount!==cents'));
  assert.ok(js.includes('price.recurring?.interval!=="month"'));
- assert.ok(js.includes('session.status==="complete"'));
+ assert.ok(js.includes('old.status==="complete"'));
  assert.ok(js.includes('return json({checkout_url:session.url})'));
  assert.ok(!js.includes('BASIC10_FULFILLMENT_APPROVED'));
 });
