@@ -60,10 +60,15 @@ Deno.serve(async request=>{
   if(eligible){
    if(typeof latest.payment_intent==="string")paymentIntent=latest.payment_intent;
    if(!paymentIntent){
-    const invoicePayments:any=await stripe("invoice_payments?invoice="+encodeURIComponent(latest.id)+"&limit=20",key);
-    const payments=(invoicePayments.data||[]).filter((p:any)=>p.status==="paid"&&p.payment?.type==="payment_intent");
-    if(payments.length===1&&typeof payments[0].payment?.payment_intent==="string")
-     paymentIntent=payments[0].payment.payment_intent;
+    try{
+     const invoicePayments:any=await stripe("invoice_payments?invoice="+encodeURIComponent(latest.id)+"&limit=20",key);
+     const payments=(invoicePayments.data||[]).filter((p:any)=>p.status==="paid"&&p.payment?.type==="payment_intent");
+     if(payments.length===1&&typeof payments[0].payment?.payment_intent==="string")
+      paymentIntent=payments[0].payment.payment_intent;
+    }catch{
+     // Cancellation must remain available even when the payment cannot be verified for auto-refund.
+     paymentIntent=null;
+    }
    }
   }
   const canAutoRefund=eligible&&paymentIntent&&
