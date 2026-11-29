@@ -66,9 +66,12 @@ jobs:
           if (!authBundle.includes('privacy-scan')) process.exit(1);
           const managed = readFileSync('pages-dist/managed.html','utf8');
           const admin = readFileSync('pages-dist/admin.html','utf8');
-          for (const id of ['managed-case-form','managed-cases-list','managed-covered-sites']) {
+          for (const id of ['managed-case-form','managed-cases-list']) {
             if (!managed.includes('id=\"' + id + '\"')) process.exit(1);
           }
+          if (managed.includes('id=\\\"managed-covered-sites\\\"')) process.exit(1);
+          if (!home.includes('class=\\\"privacy-process\\\"')) process.exit(1);
+          if (home.includes('href=\\\"#how-it-works\\\"\u003eHow it works\u003c/a\u003e')) process.exit(1);
           for (const id of ['admin-access-state','admin-dashboard','admin-tasks-list']) {
             if (!admin.includes('id=\"' + id + '\"')) process.exit(1);
           }
