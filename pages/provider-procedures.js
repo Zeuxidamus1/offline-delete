@@ -164,3 +164,45 @@ export function canRecordManualSubmission(channel) {
   }
   return true;
 }
+
+/**
+ * Admin task guidance only. The guide is informational; a reviewed registry
+ * record, current customer authorization and server checks decide eligibility.
+ * Never treat viewing a provider guide as permission to submit.
+ */
+export function providerTaskGuidance(slug,channel,deliveryStatus,paid,revoked) {
+  const guide=getProviderProcedure(slug);
+  const approved=canRecordManualSubmission(channel);
+  if(deliveryStatus==='submitted')return {
+    state:'submission_recorded',
+    headline:'Request recorded. Verify the public listing before claiming removal.',
+    detail:'Use the real provider receipt and response to determine the next step.',
+    customerStep:guide?.customerStep||null,
+    approved,
+    instructionsUrl:guide?.source||null
+  };
+  if(!paid)return {
+    state:'payment_required',headline:'Awaiting payment. Do not submit a request.',
+    detail:'A paid customer case is required before processing.',
+    customerStep:guide?.customerStep||null,approved:false,instructionsUrl:guide?.source||null
+  };
+  if(revoked)return {
+    state:'authorization_revoked',headline:'Authorization revoked. Do not submit a request.',
+    detail:'Customer authorization must be valid before processing.',
+    customerStep:guide?.customerStep||null,approved:false,instructionsUrl:guide?.source||null
+  };
+  if(!approved)return {
+    state:'verify_channel',headline:'Research provider channel before submitting.',
+    detail:guide
+      ?'Instructions are available, but agent submission permission has not been approved in the registry.'
+      :'No documented procedure or approved submission route for this provider.',
+    customerStep:guide?.customerStep||null,approved:false,instructionsUrl:guide?.source||null
+  };
+  return {
+    state:'manual_processing',headline:'Manual provider action required.',
+    detail:'Use the reviewed submission route. Complete required verification and record only a real receipt.',
+    customerStep:guide?.customerStep||null,approved:true,
+    instructionsUrl:channel?.accepted_channel==='form'
+      ?channel.submission_url:(guide?.source||null)
+  };
+}
