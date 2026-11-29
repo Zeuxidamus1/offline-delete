@@ -23,7 +23,7 @@ test('cancellation endpoint validates user ownership and computes windows from p
  for(const required of ['SUBSCRIPTION_CANCELLATION_ENABLED','SUBSCRIPTION_AUTO_REFUNDS_ENABLED',
   'auth.auth.getUser(token)','eq("user_id",user.id)','sub.metadata?.user_id!==user.id',
   'sub.customer!==membership.stripe_customer_id','subscription_create','subscription_cycle',
-  'age<=30*DAY','age<=5*DAY','status_transitions?.paid_at','invoice_payments',
+  'refundDecision(latest,now,recordedAt)','mostRecentPaidInvoice','invoice_payments',
   'charge.payment_intent!==paymentIntent','charge.amount_refunded!==0',
   'refunds','Idempotency-Key','subscription_refund_requests','review_required',
   'cancel_at_period_end:"true"']){
