@@ -186,3 +186,31 @@ test('public privacy menu links to a two-column card and grounded benefit/featur
  assert.ok(auth.includes("page !== 'home' && page !== 'why'"));
  assert.ok(auth.includes("(page === 'home' || page === 'why') && !user"));
 });
+
+test('public FAQ has dedicated expandable question cards, founder information and truthful service terms',()=>{
+ const build=read('build-pages.mjs');
+ const client=read('pages/auth.js');
+ assert.ok(build.includes("'faq.html': page('faq'"));
+ assert.ok(build.includes("const faqItems = ["));
+ assert.ok(build.includes("class=\"faq-card\""));
+ assert.ok(build.includes("Who owns PrivacyDucks?"));
+ assert.ok(build.includes("founded by Jacob Russo"));
+ assert.ok(build.includes("a decade of law enforcement experience"));
+ assert.ok(build.includes("one-time managed removal case"));
+ assert.ok(build.includes("Which websites does PrivacyDucks cover?"));
+ assert.ok(!build.includes("Does PrivacyDucks remove listings automatically?"));
+ assert.ok(client.includes("(page === 'home' || page === 'why' || page === 'faq') && !user"));
+});
+test('provider research catalog is admin only, and does not silently enable unsupported sites',()=>{
+ const src=read('build-pages.mjs');
+ const api=read('supabase/functions/case-admin/index.ts');
+ const client=read('pages/auth.js');
+ assert.ok(src.includes('admin-provider-catalog'));
+ assert.ok(src.includes('provider-search'));
+ assert.ok(src.includes('admin-provider-results'));
+ assert.ok(api.includes('list_provider_research'));
+ assert.ok(api.includes('review_provider_research'));
+ assert.ok(api.includes('Record actual verification evidence'));
+ assert.ok(client.includes('loadProviderResearch'));
+ assert.ok(client.includes('Not added to scans.'));
+});
