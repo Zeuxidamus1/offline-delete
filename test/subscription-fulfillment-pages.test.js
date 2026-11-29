@@ -21,7 +21,7 @@ test('customer and administrator monthly fulfillment UI use genuine service data
  assert.ok(client.includes("action:'admin_list'"));
  assert.ok(client.includes("action:'activate_case'"));
  assert.ok(client.includes("action:'update_task'"));
- assert.ok(client.includes("action:'review_custom'"));
+ assert.ok(client.includes("kind==='task'?'update_task':'review_custom'"));
  assert.ok(client.includes("No provider submissions or removals have been recorded"));
  assert.ok(client.includes("Review request recorded. This is not a completed removal."));
 });
