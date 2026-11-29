@@ -17,8 +17,8 @@ Deno.serve(async req=>{
  try{body=await req.json()}catch{return response({error:"Invalid request"},400)}
  if(body.action==="list_provider_research"){
    const {data,error}=await db.from("provider_research_catalog")
-     .select("source_row,provider_name,website_url,canonical_hostname,source_category,source_regions,review_status,review_notes,reviewed_at")
-     .order("source_row",{ascending:true}).limit(500);
+     .select("source_row,provider_name,website_url,canonical_hostname,source_category,source_regions,review_status,review_notes,reviewed_at,priority_wave,duplicate_of_source_row")
+     .order("priority_wave",{ascending:true}).order("source_row",{ascending:true}).limit(500);
    if(error)return response({error:"Could not load research catalog"},500);
    return response({items:data||[]});
  }
