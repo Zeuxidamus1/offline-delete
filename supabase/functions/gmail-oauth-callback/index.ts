@@ -43,7 +43,7 @@ Deno.serve(async(request:Request)=>{
   const token=await exchange.json();
   const accessToken=String(token.access_token||"");
   const refreshToken=String(token.refresh_token||"");
-  const granted=String(token.scope||"").split(/\\s+/);
+  const granted=String(token.scope||"").split(/\s+/);
   if(!accessToken||!refreshToken||!granted.includes(GMAIL_SCOPE))return bounce("error");
   const profileRes=await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile",{
     headers:{"Authorization":"Bearer "+accessToken},signal:AbortSignal.timeout(12000)
