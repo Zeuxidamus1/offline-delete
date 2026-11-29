@@ -61,3 +61,12 @@ Research snapshot: 2026-11-28. Canonical operational data lives in the **admin-o
 ## System protection
 
 `provider_submission_audit` is not readable by `anon` or `authenticated` roles directly; RLS is enabled and privileges revoked. Only the Edge Function, after verifying the caller is a `case_administrators` member, serves or updates records. The audit editor cannot change `removal_channel_registry.automated_delivery_approved`, add new scan sites, mark a removal submitted, or create a paid case. Its "accepted by provider" status additionally requires a provider policy or correspondence source and an explicit address with descriptive notes.
+
+
+## Defense-in-depth dispatch safeguards
+
+The database function `claim_approved_removal_emails` now requires **all** of the following, in addition to pre-existing paid-case, consent and explicit sender activation checks: an audit row with `email_submission_status='accepted_by_provider'`, `authorized_agent_status='explicitly_supported'`, provider-source evidence, a review timestamp, and exact alignment between the recorded accepted email and the dispatch recipient. Conditional or uncertain agent rights are *not* enough for automated email. This was implemented as a separate live Supabase migration.
+
+The `case-admin` manual receipt endpoint likewise refuses to record an email submission unless the audit confirms provider email acceptance and explicit or conditional agent permission, in addition to the existing paid and authorized case gate. Neither safety check sends anything or unlocks delivery.
+
+The admin panel includes a **Copy provider policy inquiry** action that copies a privacy-safe general inquiry containing no consumer information. The operator must confirm the recipient independently and send the inquiry themselves; this action does not initiate an email.
