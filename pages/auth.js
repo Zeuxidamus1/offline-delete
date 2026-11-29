@@ -55,11 +55,13 @@ if (page === 'home') {
     link.addEventListener('click',async event=>{
       const choice=link.dataset.choosePlan;
       if(!['basic_monthly','plus_monthly'].includes(choice))return;
+      event.preventDefault();
       sessionStorage.setItem('privacyducks:selected_plan',choice);
       try{
         const {data}=await auth.getUser();
-        if(data?.user){event.preventDefault();window.location.assign('./managed.html?choose='+choice);}
+        if(data?.user){window.location.assign('./managed.html?choose='+choice);return;}
       }catch{}
+      document.getElementById('home-auth-card')?.scrollIntoView({behavior:'smooth',block:'center'});
     });
   }
   signinTab?.addEventListener('click', () => switchMode('signin'));
