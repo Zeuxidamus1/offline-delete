@@ -243,6 +243,9 @@ Deno.serve(async(request:Request)=>{
  const db=createClient(project,service,{auth:{persistSession:false}});
  if(!await validJobToken(db,request.headers.get("x-job-token")))
   return json({error:"Unauthorized"},401);
+ // Only the privately authenticated scheduler can force a renewal for verification.
+ const payload=await request.json().catch(()=>({}));
+ const forceRenew=payload?.action==="renew_now";
  const now=new Date();
  const leaseId=crypto.randomUUID();
  const {data:lock,error:lockError}=await db.from("gmail_worker_lease")
@@ -261,7 +264,7 @@ Deno.serve(async(request:Request)=>{
   const {data:c,error:connectionError}=await db.from("gmail_connections")
    .select("watch_expires_at,last_history_id").eq("account_email",EXPECTED_MAILBOX).maybeSingle();
   if(connectionError||!c)throw Error("gmail_not_connected");
-  const renewDue=!c.watch_expires_at||
+  const renewDue=forceRenew||!c.watch_expires_at||
    new Date(c.watch_expires_at).getTime()-Date.now()<48*3600*1000;
   if((events||[]).length===0&&!renewDue)return json({ok:true,checked:0,renewed:false});
   const {access,connection}=await googleToken(db);
