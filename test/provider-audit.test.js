@@ -46,3 +46,17 @@ test('audit UI treats email leads as unverified, preserves authorization boundar
  assert.ok(js.includes("if(other!==details)other.open=false"));
  assert.ok(!js.includes("Send automatic email request"));
 });
+
+test('additional provider entries are described as research, not available removals',()=>{
+ const src=read('build-pages.mjs');
+ const pages=JSON.parse(src.match(/const appPages = (\\{.*\\});\\n/)[1]);
+ assert.ok(pages['scan-results'].includes('Some websites in this directory are still under research.'));
+ assert.ok(pages['scan-results'].includes('Saving a listing does not submit a removal request.'));
+ const expansion=read('supabase/seed/provider_review_expansion_20261129.sql');
+ for(const site of ['spydialer','peoplesearchusa','peoplefinders','spokeo','beenverified','radaris'])
+  assert.ok(expansion.includes("'"+site+"'"),site);
+ assert.ok(expansion.includes("'review_pending'"));
+ assert.ok(!expansion.includes("integration_status='verified'"));
+ assert.ok(expansion.includes('automated_delivery_approved'));
+ assert.ok(expansion.includes('false)'));
+});
