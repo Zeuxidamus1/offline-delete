@@ -61,7 +61,7 @@ function isCurrentReview(date, now, maxAgeDays=180) {
     reviewed <= instant && instant - reviewed <= maxAgeDays*24*60*60*1000;
 }
 export function planRemovalTask({
-  caseState={}, provider={}, request={}, now='2026-11-29T00:00:00Z'
+  caseState={}, provider={}, request={}, now=new Date().toISOString()
 }={}) {
   // These values must originate from trusted server-side checks, not a user-editable form.
   if(caseState.entitlementVerified !== true)
@@ -101,8 +101,11 @@ export function planRemovalTask({
   const channel=provider.channel||{};
   const sendableEmail = audit.email_submission_status==='accepted_by_provider' &&
     audit.authorized_agent_status==='explicitly_supported' &&
-    ['provider_policy','provider_correspondence'].includes(audit.evidence_type) &&
-    !!validatedHttpsUrl(audit.evidence_url) &&
+    (audit.evidence_type==='provider_policy'
+      ? !!validatedHttpsUrl(audit.evidence_url,String(provider.hostname||'').replace(/^www\./,''))
+      : audit.evidence_type==='provider_correspondence' &&
+        audit.directCorrespondenceVerified===true &&
+        !!validatedHttpsUrl(audit.evidence_url)) &&
     isCurrentReview(audit.reviewed_at,now) &&
     channel.accepted_channel==='email' &&
     channel.automated_delivery_approved===true &&
