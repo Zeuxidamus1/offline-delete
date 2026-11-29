@@ -857,3 +857,19 @@ body[data-page="scan-results"] .manual-listing-form button:hover:not(:disabled),
 .enrollment-next-panel #enrollment-next-action{display:inline-flex;margin-top:.35rem}
 .enrollment-next-panel #enrollment-next-action[hidden]{display:none!important}
 @media(max-width:650px){.enrollment-next-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.enrollment-next-panel{padding:1rem}}
+
+
+/* Public refund policy and compact legal links. */
+.legal-document{max-width:800px;margin:0 auto;padding:3.25rem 1.4rem 4rem;color:#193a2a}
+.legal-heading{border-bottom:1px solid #dae6dc;padding-bottom:1.5rem;margin-bottom:1.5rem}
+.legal-document h1{font-size:clamp(2rem,4vw,3rem);margin:.25rem 0 1rem;letter-spacing:-.04em;color:#173e2b}
+.legal-eyebrow{font-size:.74rem;font-weight:800;letter-spacing:.1em;color:#3a7451}
+.legal-document section{padding:1.1rem 0;border-bottom:1px solid #e5ede6}
+.legal-document h2{font-size:1.2rem;color:#1b4630;margin:0 0 .55rem}
+.legal-document p{color:#425e4b;line-height:1.7;margin:.4rem 0}
+.legal-document a,.site-legal-footer a,.plan-legal-link a{color:#206541;text-underline-offset:3px}
+.legal-updated{font-size:.82rem}
+.site-legal-footer{display:flex;align-items:center;justify-content:center;margin:2rem auto 0;padding:1.4rem;border-top:1px solid #dce6dd}
+.site-legal-footer nav{display:flex;flex-wrap:wrap;gap:.8rem 1.4rem}
+.site-legal-footer a{font-size:.82rem;font-weight:650}
+.plan-legal-link{font-size:.84rem;margin:1rem 0}
