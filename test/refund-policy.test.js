@@ -19,7 +19,8 @@ test('public refund policy explicitly covers new customer and renewal windows',(
  assert.ok(src.includes('class="site-legal-footer"'));
 });
 test('cancellation endpoint validates user ownership and computes windows from paid invoice timestamps',()=>{
- const code=read('supabase/functions/subscription-cancel/index.ts');
+ const code=read('supabase/functions/subscription-cancel/index.ts')+
+   read('supabase/functions/subscription-cancel/refund-policy.mjs');
  for(const required of ['SUBSCRIPTION_CANCELLATION_ENABLED','SUBSCRIPTION_AUTO_REFUNDS_ENABLED',
   'auth.auth.getUser(token)','eq("user_id",user.id)','sub.metadata?.user_id!==user.id',
   'sub.customer!==membership.stripe_customer_id','subscription_create','subscription_cycle',
