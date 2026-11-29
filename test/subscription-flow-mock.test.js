@@ -16,7 +16,9 @@ const env={
  SUPABASE_URL:'https://fake.supabase.co',SUPABASE_ANON_KEY:'test_anon',
  SUPABASE_SERVICE_ROLE_KEY:'fake_service_role',SUBSCRIPTION_CHECKOUT_ENABLED:'true',
  SUBSCRIPTION_FULFILLMENT_APPROVED:'true',SUBSCRIPTION_CANCELLATION_ENABLED:'true',
- SUBSCRIPTION_AUTO_REFUNDS_ENABLED:'true'
+ SUBSCRIPTION_AUTO_REFUNDS_ENABLED:'true',SUBSCRIPTION_FULFILLMENT_ENABLED:'true',
+ SUBSCRIPTION_CUSTOM_REVIEWS_ENABLED:'true',SUBSCRIPTION_MONITORING_ENABLED:'true',
+ SUBSCRIPTION_CASE_CREATION_ENABLED:'true'
 };
 
 function scene(){
@@ -26,7 +28,7 @@ function scene(){
   customer_memberships:[],subscription_checkout_attempts:[],
   subscription_refund_requests:[],subscription_billing_events:[],subscription_cases:[],
   subscription_authorizations:[],subscription_site_tasks:[],subscription_custom_requests:[],
-  supported_sites:[],case_administrators:[]
+  supported_sites:[{slug:"approved_fixture",integration_status:"verified",terms_reviewed:true}],case_administrators:[]
  };
  let refundPosts=0,checkoutPosts=0,subDeletes=0,refundReadStatus='succeeded',frozen=0;
  const now=Math.floor(Date.now()/1000);
@@ -43,14 +45,14 @@ function scene(){
  const clone=x=>structuredClone(x);
  function tableQuery(table){
   const rows=data[table]??(data[table]=[]);
-  let clauses=[],sort=null,operation='select',updates=null;
+  let clauses=[],sort=null,operation='select',updates=null,headCount=false;
   const filter=()=>rows.filter(r=>clauses.every(f=>f(r))).sort((a,b)=>{
     if(!sort)return 0;
     const x=a[sort.k],y=b[sort.k];
     return (x>y?1:x<y?-1:0)*(sort.asc?1:-1);
   });
   const query={
-   select(){return query},
+   select(columns,options={}){if(options.count==="exact"&&options.head)headCount=true;return query},
    eq(k,v){clauses.push(r=>r[k]===v);return query},
    not(k,op,v){if(op==='is')clauses.push(r=>r[k]!==v);return query},
    is(k,v){clauses.push(r=>r[k]===v);return query},
@@ -86,7 +88,8 @@ function scene(){
    then(resolve,reject){
     const matched=filter();
     if(operation==='update')for(const r of matched)Object.assign(r,clone(updates));
-    return Promise.resolve({data:operation==='update'?null:clone(matched),error:null}).then(resolve,reject);
+    return Promise.resolve({data:headCount||operation==='update'?null:clone(matched),
+      count:headCount?matched.length:null,error:null}).then(resolve,reject);
    }
   };
   return query;
@@ -556,16 +559,21 @@ test('monthly fulfillment returns empty customer data and rejects unauthorized a
 test('monthly fulfillment never activates provider work with approval flags closed',async()=>{
  const ctx=scene(),caseId=seedMonthlyCase(ctx);
  ctx.data.case_administrators.push({user_id:USER});
- const handler=await loadEdge('subscription-fulfillment',ctx);
- const result=await call(handler,'POST',{action:'activate_case',case_id:caseId});
- assert.equal(result.status,503);
- assert.equal(ctx.data.subscription_site_tasks.length,0);
- assert.equal(ctx.data.subscription_cases[0].status,'active');
+ const prev=env.SUBSCRIPTION_FULFILLMENT_ENABLED;
+ env.SUBSCRIPTION_FULFILLMENT_ENABLED='false';
+ try{
+  const handler=await loadEdge('subscription-fulfillment',ctx);
+  const result=await call(handler,'POST',{action:'activate_case',case_id:caseId});
+  assert.equal(result.status,503);
+  assert.equal(ctx.data.subscription_site_tasks.length,0);
+  assert.equal(ctx.data.subscription_cases[0].status,'active');
+ }finally{env.SUBSCRIPTION_FULFILLMENT_ENABLED=prev;}
 });
 
 test('unverified provider catalog cannot generate monthly tasks, even with switch open',async()=>{
  const ctx=scene(),caseId=seedMonthlyCase(ctx,'basic_monthly','awaiting_review');
  ctx.data.case_administrators.push({user_id:USER});
+ ctx.data.supported_sites=[];
  ctx.data.supported_sites.push({slug:'unverified-provider',integration_status:'review_pending',terms_reviewed:false});
  const previous=env.SUBSCRIPTION_FULFILLMENT_ENABLED;
  env.SUBSCRIPTION_FULFILLMENT_ENABLED='true';
@@ -581,6 +589,7 @@ test('unverified provider catalog cannot generate monthly tasks, even with switc
 test('approved providers make idempotent monthly tasks after paid authorization',async()=>{
  const ctx=scene(),caseId=seedMonthlyCase(ctx,'basic_monthly','awaiting_review');
  ctx.data.case_administrators.push({user_id:USER});
+ ctx.data.supported_sites=[];
  ctx.data.supported_sites.push(
   {slug:'official-provider',integration_status:'verified',terms_reviewed:true},
   {slug:'unreviewed-provider',integration_status:'review_pending',terms_reviewed:false}
