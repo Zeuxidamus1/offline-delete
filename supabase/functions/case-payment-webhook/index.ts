@@ -36,7 +36,7 @@ Deno.serve(async request=>{
    return reply({received:true,ignored:true});
  const session=event.data?.object;
  if(!session||session.object!=="checkout.session"||session.mode!=="payment"||
-    session.payment_status!=="paid"||session.amount_total!==2500||
+    session.payment_status!=="paid"||
     String(session.currency).toLowerCase()!=="usd")
    return reply({received:true,ignored:true});
  const caseId=session.metadata?.case_id,uid=session.metadata?.user_id;
@@ -45,11 +45,14 @@ Deno.serve(async request=>{
    return reply({error:"Case reference mismatch"},400);
  const db=createClient(url,service,{auth:{persistSession:false}});
  const {data:caseRow,error:lookupError}=await db.from("removal_cases")
-   .select("id,user_id,status,payment_status,payment_provider_id,price_cents,currency")
+   .select("id,user_id,status,payment_status,payment_provider_id,service_type,price_cents,currency")
    .eq("id",caseId).eq("user_id",uid).maybeSingle();
  if(lookupError)return reply({error:"Unable to verify transaction case"},500);
  if(!caseRow||caseRow.payment_provider_id!==session.id||
-    caseRow.price_cents!==2500||caseRow.currency!=="usd")
+    session.amount_total!==caseRow.price_cents||
+    !((caseRow.service_type==="basic_10"&&caseRow.price_cents===2499&&session.metadata?.plan_code==="basic_10")||
+      (caseRow.service_type==="managed_22"&&caseRow.price_cents===2500))||
+    caseRow.currency!=="usd")
    return reply({error:"Unrecognized transaction"},400);
  if(caseRow.payment_status!=="paid"){
   if(caseRow.payment_status!=="pending"||caseRow.status!=="awaiting_payment")
