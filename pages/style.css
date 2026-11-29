@@ -799,3 +799,21 @@ body[data-page="scan-results"] .manual-listing-form button:hover:not(:disabled),
 .customer-dashboard [hidden]{display:none!important}
 @media(max-width:760px){.customer-dashboard-grid{grid-template-columns:1fr}.customer-dashboard-art-circle{width:114px;height:114px}.customer-dashboard-art-circle svg{width:66px;height:66px}.customer-dashboard-hero{min-height:220px}}
 @media(max-width:540px){.customer-dashboard-header{align-items:flex-start}.customer-dashboard-profile-link{padding:.5rem .65rem}.customer-dashboard-hero-art{display:none}.customer-dashboard-hero{min-height:0}.customer-dashboard-panel{padding:1rem}.customer-dashboard-step-state{font-size:.68rem}.customer-dashboard-checklist li{gap:.45rem}}
+
+
+/* Plan details are revealed only when the user chooses a plan. */
+.managed-plan-detail{margin-top:1.15rem;padding:1.2rem 1.3rem;border:1px solid #cbded1;background:#f7faf8;border-radius:.85rem}
+.managed-plan-detail[hidden]{display:none!important}
+.managed-plan-detail-top{display:flex;align-items:start;justify-content:space-between;gap:1rem}
+.managed-plan-detail-eyebrow{display:block;color:#597565;font-size:.7rem;font-weight:760;letter-spacing:.11em}
+.managed-plan-detail h3{font-size:1.2rem;line-height:1.25;color:#1a3e2c;letter-spacing:-.025em;margin:.3rem 0}
+.managed-plan-detail-price{font-size:.89rem;color:#466c52;margin:.1rem 0 .75rem}
+.managed-plan-detail-close{min-height:34px;padding:.35rem .7rem;border:1px solid #cbded1;border-radius:.55rem;background:#fff;color:#315843;font-size:.82rem;font-weight:700}
+.managed-plan-detail-close:hover:not(:disabled){background:#ebf3ee}
+.managed-plan-benefits{list-style:none;display:grid;gap:.55rem;margin:.35rem 0 1rem;padding:0}
+.managed-plan-benefits li{position:relative;padding-left:1.55rem;color:#294936;font-size:.88rem;line-height:1.45}
+.managed-plan-benefits li::before{content:"✓";position:absolute;left:.1rem;top:0;color:#2b7650;font-weight:850}
+.managed-plan-detail-caveat{font-size:.83rem;line-height:1.55;color:#577363;margin:.5rem 0}
+.managed-plan-detail-footer{display:flex;justify-content:space-between;align-items:center;gap:.8rem 1.1rem;flex-wrap:wrap;border-top:1px solid #dce8df;padding-top:1rem;margin-top:1rem}
+.managed-plan-detail-footer span{font-size:.83rem;color:#45634e;max-width:58ch}
+@media(max-width:550px){.managed-plan-detail{padding:1rem}.managed-plan-detail-footer .app-link-button{width:100%;text-align:center}}
