@@ -13,7 +13,7 @@ Deno.serve(async req=>{
  const db=createClient(url,service,{auth:{persistSession:false}});
  const {data:admin,error:adminErr}=await db.from("case_administrators").select("user_id").eq("user_id",user.id).maybeSingle();
  if(adminErr||!admin)return response({error:"Administrator access required"},403);
- let body:{action?:string;task_id?:string;status?:string;note?:string;delivery_reference?:string;reminder_id?:string;custom_id?:string;submission_reference?:string};
+ let body:{action?:string;task_id?:string;status?:string;note?:string;delivery_reference?:string;reminder_id?:string;custom_id?:string;submission_reference?:string;verification_reference?:string};
  try{body=await req.json()}catch{return response({error:"Invalid request"},400)}
  if(body.action==="list"){
    const {data:cases,error:caseError}=await db.from("removal_cases")
@@ -52,16 +52,20 @@ Deno.serve(async req=>{
    const {data:signature}=await db.from("customer_authorizations").select("revoked_at")
      .eq("id",caseRow.authorization_id).eq("user_id",item.user_id).maybeSingle();
    if(!signature||signature.revoked_at)return response({error:"Authorization revoked"},403);
-   if(["submitted","verified_removed"].includes(item.status))
+   if(item.status==="verified_removed" || (item.status==="submitted" && body.status!=="verified_removed"))
      return response({error:"Completed status cannot be overwritten"},409);
    if(body.status==="verified_removed" && item.status!=="submitted")
      return response({error:"Record a verified submission first"},409);
    const receipt=String(body.submission_reference||"").trim();
+   const verification=String(body.verification_reference||"").trim();
+   if(body.status==="verified_removed" && (verification.length<8 || verification.length>500))
+     return response({error:"Removal verification evidence is required"},400);
    if(body.status==="submitted"&&(receipt.length<8||receipt.length>500))
      return response({error:"An actual submission reference is required"},400);
    const now=new Date().toISOString();
    const update:any={status:body.status,reviewed_by:user.id,reviewed_at:now,updated_at:now};
    if(body.status==="submitted"){update.submission_reference=receipt;update.submitted_at=now;}
+   if(body.status==="verified_removed"){update.verification_reference=verification;update.verified_at=now;}
    const {data:changed,error:updateError}=await db.from("custom_removal_requests")
      .update(update).eq("id",item.id).eq("status",item.status).select("id,status").maybeSingle();
    if(updateError||!changed)return response({error:"Unable to update custom request"},409);
