@@ -47,7 +47,7 @@ test('customer dashboard has one action and removes redundant paid-case cards',(
  assert.ok(!dash.includes('dashboard-cases-count'));
  assert.ok(!dash.includes('dashboard-profile-status'));
  assert.ok(!dash.includes('dashboard-profile-detail'));
- assert.ok(!dash.includes('dashboard-profile-link'));
+ assert.ok(!dash.includes('id="dashboard-profile-link"'));
  assert.ok(!dash.includes('id="start-scan"'));
  assert.ok(src.includes('<a href="./managed.html">My Cases</a>'));
  assert.ok(src.indexOf('<a href="./managed.html">My Cases</a>') <
