@@ -84,7 +84,9 @@ test('proposed monthly plans cannot accidentally start the old one-time checkout
  const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
  assert.ok(js.includes("plusButton?.addEventListener('click',()=>setPlanSelection('plus'))"));
  assert.ok(js.includes("if(intake)intake.hidden=true;"));
- assert.ok(js.includes("Customer number: '+profile.customer_number"));
+ assert.ok(js.includes("function formatCustomerNumber(value)"));
+ assert.ok(js.includes("'PD-C-'+digits"));
+ assert.ok(js.includes("formatCustomerNumber(profile?.customer_number)"));
  assert.ok(managed.includes('id="managed-customer-number"'));
 });
 
