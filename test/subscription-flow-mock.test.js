@@ -149,7 +149,8 @@ function scene(){
   if(path==='/v1/refunds'&&method==='POST'){
    refundPosts++;return response({id:'re_test',status:'succeeded'});
   }
-  if(path==='/v1/refunds/re_test')return response({id:'re_test',status:refundReadStatus});
+  if(path==='/v1/refunds/re_test')return response({id:'re_test',object:'refund',
+    status:refundReadStatus,metadata:{invoice_id:'in_test',subscription_id:'sub_test'}});
   throw Error('Unexpected simulated Stripe request: '+method+' '+path);
  }
  return {data,invoice,stripeSub,sessions,createClient,fakeFetch,requests,
