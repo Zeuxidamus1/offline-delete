@@ -29,12 +29,13 @@ export async function prepareWhitepagesListing(page, listingUrl, {operatorApprov
   const host=new URL(page.url()).hostname.toLowerCase();
   if(!['whitepages.com','www.whitepages.com'].includes(host))
     throw Error('not_on_whitepages');
-  const locators=[
-    page.getByLabel(/(?:profile|listing|record)\s*(?:url|link)/i),
-    page.getByPlaceholder(/(?:profile|listing|record)\s*(?:url|link)/i),
-    page.locator('input[type="url"]')
+  const locatorFactories=[
+    ()=>page.getByLabel(/(?:profile|listing|record)\s*(?:url|link)/i),
+    ()=>page.getByPlaceholder(/(?:profile|listing|record)\s*(?:url|link)/i),
+    ()=>page.locator('input[type="url"]')
   ];
-  for(const locator of locators){
+  for(const getLocator of locatorFactories){
+    const locator=getLocator();
     const count=await locator.count();
     if(count!==1)continue;
     const field=locator.first();
