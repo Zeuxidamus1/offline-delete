@@ -73,9 +73,11 @@ test('proposed monthly plans cannot accidentally start the old one-time checkout
  assert.match(managed,/\$12\.99/);
  assert.match(managed,/\$19\.99/);
  assert.ok(managed.includes('id="managed-select-basic"'));
- assert.ok(managed.includes('Enrollment Coming Soon'));
+ assert.ok(managed.includes('id="managed-select-plus"'));
+ assert.ok(managed.includes('id="managed-plan-preview"'));
  const js=readFileSync(new URL('../pages/auth.js',import.meta.url),'utf8');
- assert.ok(js.includes("planButton.disabled=true;"));
+ assert.ok(js.includes("plusButton?.addEventListener('click',()=>showPlan('plus'))"));
+ assert.ok(js.includes("if(intake)intake.hidden=true;"));
  assert.ok(js.includes("Customer number: '+profile.customer_number"));
  assert.ok(managed.includes('id="managed-customer-number"'));
 });
