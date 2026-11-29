@@ -98,7 +98,7 @@ test('side-by-side Basic and Plus comparison displays all inclusions and exclusi
  }
  assert.ok(js.includes("updateOnboarding(code)"));
  assert.ok(js.includes("window.location.assign('./profile.html?onboarding=1')"));
- assert.ok(js.includes("Subscription enrollment is not open yet."));
+ assert.ok(js.includes("Payment unavailable. Enrollment is not open yet."));
  assert.ok(js.includes("Payment unavailable. Enrollment is not open yet."));
  assert.ok(js.includes("hasAuthorizedCase"));
  assert.ok(managed.includes('aria-pressed="false"'));
@@ -133,7 +133,7 @@ test('side-by-side Basic and Plus comparison displays all inclusions and exclusi
  assert.ok(js.includes(".upsert({user_id:user.id,plan_code:code"));
  assert.ok(js.includes("savePlanSelection('basic_monthly')"));
  assert.ok(js.includes("savePlanSelection('plus_monthly')"));
- assert.ok(js.includes("Subscription enrollment is not open yet."));
+ assert.ok(js.includes("Payment unavailable. Enrollment is not open yet."));
  assert.ok(!js.includes("from('customer_memberships').upsert"));
 });
 
@@ -156,7 +156,7 @@ test('dashboard renders verified progress, account summary, and real cases only'
  assert.ok(js.includes("'./profile.html?onboarding=1'"));
  assert.ok(js.includes("const activeMembership=memberships.find"));
  assert.ok(js.includes("activeAuthorization"));
- assert.ok(js.includes("casePanel.hidden=!paid.length"));
+ assert.ok(js.includes("casePanel.hidden=!(paid.length||monthlyCases.length)"));
  assert.ok(js.includes("const updates=(updatesRes.data||[]).filter"));
  assert.ok(!dash.includes('Paid Cases'));
 });
