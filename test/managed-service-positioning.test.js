@@ -88,6 +88,12 @@ test('proposed monthly plans cannot accidentally start the old one-time checkout
  assert.ok(managed.includes('id="managed-plan-details"'));
  assert.ok(managed.includes('id="managed-plan-detail-title"'));
  assert.ok(managed.includes('id="managed-plan-benefits"'));
+ assert.ok(managed.includes('id="managed-plan-benefits-heading"'));
+ assert.ok(js.includes("Stay off public information sites, hassle-free"));
+ assert.ok(js.includes("50+ public information sites targeted for coverage"));
+ assert.ok(js.includes("Removal of multiple emails, addresses and phone numbers"));
+ assert.ok(js.includes("Recurring removals"));
+ assert.ok(js.includes("Automated data removal"));
  assert.ok(managed.includes('id="managed-plan-close"'));
  assert.ok(!managed.includes('Choose the plan that fits your needs.'));
  assert.ok(js.includes("if(intake)intake.hidden=true;"));
