@@ -57,6 +57,27 @@ Subscribe the webhook to `checkout.session.completed`, `invoice.paid`, `invoice.
 7. Cancellation, payment failure and authorization revocation preserve history and stop new case actions
 8. Stripe Customer Portal manages payment methods and cancellation with no client-side Stripe secret
 
+## Refund and cancellation policy (adopted November 29, 2026)
+
+Customer-facing policy: [Refund Policy](https://privacyducks.com/refund-policy.html).
+
+- The first paid subscription invoice has a guaranteed **full refund for 30 calendar days**, measured from the successful payment timestamp.
+- Each subsequent monthly renewal payment has a guaranteed **full refund for five calendar days** after its successful charge timestamp.
+- Outside the relevant window, charges are not routinely refundable except where law requires; support may issue a discretionary courtesy refund.
+- Eligible cancellations end that subscription immediately and refund the charge to the original payment method. Otherwise cancellation schedules the subscription to end at the current paid period expiration.
+- Subscription cancellation, refund, authorization revocation, and account deletion remain separate processes.
+- A refund must never be displayed as completed unless the payment processor confirms the result.
+
+### Implementation
+
+- `subscription-cancel` requires a real signed-in account, matches the membership's Stripe customer and subscription IDs, checks the latest paid invoice's `billing_reason` and `status_transitions.paid_at`, uses `30 * 86400` and `5 * 86400` second windows, verifies invoice payment and charge, and creates a Stripe refund with a deterministic idempotency key.
+- Only successful Stripe refund responses are recorded as successful; pending and unverifiable refunds are shown as pending or requiring support review.
+- Customer-readable, server-written `subscription_refund_requests` records requests and outcomes; no direct client-side refund operations.
+- `SUBSCRIPTION_CANCELLATION_ENABLED=true` enables online cancellation; `SUBSCRIPTION_AUTO_REFUNDS_ENABLED=true` separately enables refund execution after testing. Both are closed by default.
+- Stripe Billing Portal cancellations are **not** routed through `subscription-cancel` automatically. Before launch, either disable cancellation within the Portal and use the site's own Cancel Subscription action, or implement an equivalent webhook-backed automatic-refund path for Portal cancellations. A customer who cancels by contacting support must also receive their guaranteed refund if eligible.
+- Test normal cancellation, renewal refund exactly at the 120-hour boundary, full 30-day initial refund, missing invoice payments, duplicate clicks, Stripe retry/idempotency, charge mismatches, and webhook reconciliation before enabling gates.
+- Refunds should be reviewed for local consumer protection law and tax implications before charging customers.
+
 ## Planned customer journey
 
 1. Sign up and verify email. Customer number is assigned when profile is created.
