@@ -1263,23 +1263,26 @@ async function initializeManagedCases(user) {
   const detailTitle=document.getElementById('managed-plan-detail-title');
   const detailPrice=document.getElementById('managed-plan-detail-price');
   const detailBenefits=document.getElementById('managed-plan-benefits');
+  const detailBenefitsHeading=document.getElementById('managed-plan-benefits-heading');
   const detailLimitation=document.getElementById('managed-plan-limitation');
   const closeDetails=document.getElementById('managed-plan-close');
   let displayedPlan=null;
   const planDetails={
     basic:{
-      title:'Basic protection',
+      title:'Stay off public information sites, hassle-free',
       price:'$12.99 per month',
+      benefitsHeading:'Automated data removal',
       benefits:[
-        'Removal requests from supported standard people-search websites',
-        'Ongoing monitoring and repeat requests while subscribed',
-        'Case tracking and verified removal updates'
+        '50+ public information sites targeted for coverage',
+        'Removal of multiple emails, addresses and phone numbers',
+        'Recurring removals'
       ],
-      limitation:'Requests depend on each website’s supported removal process. Removal is not guaranteed.'
+      limitation:'Planned Basic coverage. The supported provider list is being verified before enrollment opens. Individual removals depend on each website’s rules and are not guaranteed.'
     },
     plus:{
       title:'Plus protection',
       price:'$19.99 per month',
+      benefitsHeading:'Included with Plus',
       benefits:[
         'Everything included in Basic protection',
         'Submit additional website URLs for review',
@@ -1302,6 +1305,7 @@ async function initializeManagedCases(user) {
     displayedPlan=plan;
     detailTitle.textContent=info.title;
     if(detailPrice)detailPrice.textContent=info.price;
+    if(detailBenefitsHeading)detailBenefitsHeading.textContent=info.benefitsHeading;
     detailBenefits.replaceChildren();
     for(const benefit of info.benefits){
       const li=document.createElement('li');
