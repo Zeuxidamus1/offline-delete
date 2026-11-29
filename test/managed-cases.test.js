@@ -8,12 +8,14 @@ test('managed service pages exist and do not advertise working checkout',()=>{
  const match=src.match(/const appPages = (\{.*\});\n/);
  assert.ok(match);
  const pages=JSON.parse(match[1]);
- for(const id of ['managed-case-form','managed-signed-name','managed-consent','managed-cases-list','managed-covered-sites']){
+ for(const id of ['managed-case-form','managed-signed-name','managed-consent','managed-cases-list']){
   assert.ok(pages.managed.includes('id="'+id+'"'),id);
  }
  for(const id of ['admin-access-state','admin-dashboard','admin-cases-list','admin-tasks-list']){
   assert.ok(pages.admin.includes('id="'+id+'"'),id);
  }
+ assert.ok(!pages.managed.includes('22 Covered Websites'));
+ assert.ok(!pages.managed.includes('managed-covered-sites'));
  assert.ok(pages.managed.includes('Secure checkout is available only after the payment provider is configured.'));
  assert.ok(src.includes("'managed.html': page('managed'"));
  assert.ok(src.includes("'admin.html': page('admin'"));
