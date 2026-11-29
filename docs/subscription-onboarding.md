@@ -1,6 +1,6 @@
 # Privacyducks subscription onboarding specification
 
-Status: **design and database foundation only**. No subscription Checkout or new recurring billing is enabled.
+Status: **checkout, signed webhook, authorization, portal and subscription-case foundation deployed behind feature gates**. No live monthly checkout is enabled. No customer has been charged by this integration.
 
 ## Proposed monthly tiers
 
@@ -16,6 +16,46 @@ Status: **design and database foundation only**. No subscription Checkout or new
 - Each new paid, authorized removal campaign receives its own `removal_cases.case_number` using the existing yearly case numbering scheme.
 - Canceling, resubscribing, switching plans, or adding a new campaign **does not reissue the customer number** and does not overwrite earlier case records.
 - Account deletion or lawful data-erasure requests follow the privacy retention policy, rather than retaining identifiers forever against customer wishes.
+
+## Deployment and activation checklist
+
+The new Supabase Edge Functions are separate from the legacy one-time payment system:
+- `subscription-checkout` (JWT required): reads the saved selected plan, verifies profile, validates Stripe price ID/amount/interval, reuses existing open sessions and creates hosted subscription Checkout only when activated
+- `subscription-webhook` (JWT disabled intentionally): validates raw Stripe signature, re-reads current subscription, verifies signed-in user's original checkout attempt and paid latest invoice, and reconciles memberships idempotently
+- `subscription-authorization` (JWT required): validates signed name and explicit terms for verified active membership; holds case creation until independently approved
+- `subscription-portal` (JWT required): opens Stripe Customer Portal for the authenticated user's verified billing customer
+
+Data: `subscription_checkout_attempts` and `subscription_billing_events` are service-only; `subscription_authorizations` and `subscription_cases` are read-only for their owners. They never mint a membership from client selection or a redirect parameter.
+
+**Required Supabase server secrets** (no values in GitHub/browser):
+- `STRIPE_SECRET_KEY` — start with a `sk_test_` key
+- `STRIPE_SUBSCRIPTION_WEBHOOK_SECRET` — Stripe signing secret for the **subscription-webhook** endpoint, distinct from legacy payment webhook
+- `STRIPE_BASIC_MONTHLY_PRICE_ID` — a real recurring USD price at 1299 cents/month
+- `STRIPE_PLUS_MONTHLY_PRICE_ID` — a real recurring USD price at 1999 cents/month
+
+**Activation gates** (all default closed):
+- `SUBSCRIPTION_CHECKOUT_ENABLED=true`
+- `SUBSCRIPTION_FULFILLMENT_APPROVED=true` (requires operational capacity and verified coverage)
+- `SUBSCRIPTION_LIVE_APPROVED=true` only after test-mode end-to-end verification and an explicit live-launch decision; test keys do not need this
+- `SUBSCRIPTION_PORTAL_ENABLED=true` after Stripe Customer Portal configuration
+- `SUBSCRIPTION_CASE_CREATION_ENABLED=true` only when real authorized case fulfillment is operational
+
+Stripe webhook URL: `https://plapeurvvjezzdeoyxmu.supabase.co/functions/v1/subscription-webhook`.
+
+Subscribe the webhook to `checkout.session.completed`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.created`, `customer.subscription.updated`, and `customer.subscription.deleted`. The webhook must be signed using the configured endpoint signing secret. The legacy one-time webhook is unchanged.
+
+**Do not enable any live gate** until: Stripe products/prices exist; correct tax handling and refund/cancellation terms have been reviewed; webhook receiving tests pass; multiple-click and retry tests pass; customers can manage/cancel subscriptions; and the promised provider coverage plus fulfillment have been verified.
+
+### Test cases required before opening payments
+
+1. With flags disabled, checkout GET reports `ready: false` and POST returns a non-charging error
+2. Test-mode Basic and Plus checkout validate $12.99 and $19.99 monthly, reject forged prices and unverified profiles
+3. A Checkout return redirect **without** a verified paid invoice grants no access
+4. A signed Stripe event updates subscription status; unsigned, mismatched, and duplicate events do not
+5. Signing authorization requires the authenticated member's exact profile name, consent text and verified active membership
+6. Case creation cannot occur until `SUBSCRIPTION_CASE_CREATION_ENABLED` is explicitly approved; repeat signing remains idempotent
+7. Cancellation, payment failure and authorization revocation preserve history and stop new case actions
+8. Stripe Customer Portal manages payment methods and cancellation with no client-side Stripe secret
 
 ## Planned customer journey
 
