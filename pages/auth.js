@@ -1842,12 +1842,134 @@ function initializeAdminCaseTools() {
  refresh();
 }
 
+
+function initializeAdminBilling(){
+ const section=document.getElementById('admin-billing-panel');
+ if(!section||section.dataset.initialized)return;
+ section.dataset.initialized='true';
+ const feedback=document.getElementById('admin-billing-feedback');
+ const summary=document.getElementById('admin-billing-summary');
+ const refundList=document.getElementById('admin-refund-list');
+ const subList=document.getElementById('admin-subscription-list');
+ const filter=document.getElementById('admin-refund-filter');
+ const refreshButton=document.getElementById('admin-billing-refresh');
+ const dispatchButton=document.getElementById('admin-billing-send');
+ let saved=null;
+ const create=(tag,cls,text)=>{
+  const el=document.createElement(tag);
+  if(cls)el.className=cls;
+  if(text!==undefined)el.textContent=String(text);
+  return el;
+ };
+ const show=()=>{
+  if(!saved)return;
+  refundList.replaceChildren();subList.replaceChildren();summary.replaceChildren();
+  const requests=saved.refunds||[],subs=saved.subscriptions||[];
+  const needing=requests.filter(r=>r.status==='review_required').length;
+  const metrics=[
+   ['Refund requests',requests.length],['Needs review',needing],
+   ['Recent subscriptions',subs.length],
+   ['Emails awaiting delivery',saved.notification_summary?.queued||0]];
+  for(const [label,value] of metrics){
+   const item=create('div','billing-metric');
+   item.append(create('span','billing-metric-label',label),create('strong','',value));
+   summary.append(item);
+  }
+  summary.hidden=false;
+  const selected=filter.value;
+  const visible=requests.filter(r=>selected==='all'||r.status===selected);
+  if(!visible.length)billingRow(refundList,'No matching refund requests',
+     'No real refund records match this filter.');
+  for(const r of visible){
+   const item=create('article','billing-record admin-billing-record');
+   const money=Number.isInteger(r.amount_cents)&&r.currency?
+    (r.amount_cents/100).toLocaleString(undefined,{style:'currency',
+      currency:r.currency.toUpperCase()}):'Amount not verified';
+   const heading=create('div','billing-record-title');
+   heading.append(create('strong','',r.customer_name+' · '+money),
+     create('span','billing-status',r.status.replaceAll('_',' ')));
+   item.append(heading);
+   item.append(create('p','','Invoice '+r.invoice_id+' · '+
+     (r.plan_code==='plus_monthly'?'Plus':r.plan_code==='basic_monthly'?'Basic':'Plan unknown')+
+     ' · Requested '+billingDate(r.requested_at)));
+   if(r.customer_number)item.append(create('p','billing-record-meta','Customer '+r.customer_number));
+   const details=create('p','billing-record-meta',
+     'Eligibility: '+r.eligibility.replaceAll('_',' ')+
+     ' · Processor refund '+(r.refund_id?'recorded':'not confirmed'));
+   item.append(details);
+   if(['review_required','pending','submitted'].includes(r.status)){
+    const label=create('label','billing-note-label','Internal review note (does not issue a refund)');
+    const note=create('textarea','billing-review-note');
+    note.rows=2;note.maxLength=1000;note.value=r.review_note||'';
+    const save=create('button','listing-secondary','Save Review Note');
+    save.type='button';
+    const state=create('span','billing-note-status','');
+    save.addEventListener('click',async()=>{
+     if(note.value.trim().length<5){
+      state.textContent='Enter at least five characters.';return;
+     }
+     save.disabled=true;state.textContent='Saving…';
+     try{
+      const {data,error}=await supabase.functions.invoke('subscription-billing-admin',
+        {method:'POST',body:{action:'save_review_note',invoice_id:r.invoice_id,note:note.value.trim()}});
+      if(error||!data?.saved)throw new Error('Save failed');
+      r.review_note=note.value.trim();state.textContent=data.message;
+     }catch{state.textContent='Review note was not saved.';}
+     save.disabled=false;
+    });
+    item.append(label,note,save,state);
+   }else if(r.review_note)item.append(create('p','billing-record-meta','Last internal note: '+r.review_note));
+   refundList.append(item);
+  }
+  if(!subs.length)billingRow(subList,'No subscription records','No verified monthly subscriptions are recorded.');
+  for(const sub of subs){
+   const row=create('article','billing-record');
+   const heading=create('div','billing-record-title');
+   heading.append(create('strong','',sub.customer_name),
+     create('span','billing-status',String(sub.status).replaceAll('_',' ')));
+   row.append(heading,create('p','',
+     (sub.plan_code==='plus_monthly'?'Plus':sub.plan_code==='basic_monthly'?'Basic':'Plan unknown')+
+     ' · '+(sub.cancel_at_period_end?'Canceling at period end':'Renewal status from processor')+
+     ' · Period end '+billingDate(sub.current_period_end)));
+   subList.append(row);
+  }
+ };
+ const load=async()=>{
+  refreshButton.disabled=true;feedback.textContent='Loading verified billing records…';
+  try{
+   const {data,error}=await withTimeout(supabase.functions.invoke('subscription-billing-admin',{method:'GET'}),20000);
+   if(error||!data?.refunds||!data?.subscriptions)throw new Error('Billing records unavailable');
+   saved=data;show();
+   feedback.textContent='Showing actual billing records only. Amounts are displayed only when verified against Stripe.';
+  }catch{feedback.textContent='Could not load billing records. Verify the administrator service connection.';}
+  refreshButton.disabled=false;
+ };
+ filter.addEventListener('change',show);
+ refreshButton.addEventListener('click',load);
+ dispatchButton.addEventListener('click',async()=>{
+  dispatchButton.disabled=true;feedback.textContent='Checking queued transactional email notices…';
+  try{
+   const {data,error}=await supabase.functions.invoke('subscription-billing-notifications',
+     {method:'POST',body:{}});
+   if(error||!data)throw new Error('Delivery unavailable');
+   feedback.textContent=data.configured?
+     'Email delivery attempted: '+data.sent+' confirmed sent, '+data.failed+' failures, '+
+       data.skipped+' recipients not available.':
+     'Billing notifications are queued, but an email sender is not yet configured.';
+   if(data.configured)await load();
+  }catch{feedback.textContent='Could not verify email delivery. No messages are being marked sent.';}
+  dispatchButton.disabled=false;
+ });
+ load();
+}
+
 async function initializeAdminOperations(user) {
   const access=document.getElementById('admin-access-state');
   const {data:role,error:roleError}=await withTimeout(supabase.from('case_administrators').select('user_id').eq('user_id',user.id).maybeSingle());
   const nav=document.getElementById('admin-nav');
   if(role&&!roleError&&nav)nav.hidden=false;
   if(roleError||!role){if(access)access.textContent='Administrator access required.';return;}
+  initializeAdminBilling();
   initializeAdminCaseTools();
   initializeAdminGmail();
   const load=async()=>{
