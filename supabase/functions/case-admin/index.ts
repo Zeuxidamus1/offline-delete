@@ -1,4 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2.119.2";
+import {normalizeCaseNumber} from "../_shared/case-number.js";
 const cors={"Access-Control-Allow-Origin":"https://privacyducks.com","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS"};
 const response=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json","Cache-Control":"no-store"}});
 Deno.serve(async req=>{
@@ -17,13 +18,6 @@ Deno.serve(async req=>{
  try{body=await req.json()}catch{return response({error:"Invalid request"},400)}
 
  // Exact paid case search. A shorthand such as 26-1 is normalized to 26-000001.
- function normalizeCaseNumber(value:string){
-   const m=/^([0-9]{2})-0*([1-9][0-9]{0,5})$/.exec(value.trim());
-   if(!m)return null;
-   const number=Number(m[2]);
-   if(number<1||number>999999)return null;
-   return m[1]+"-"+String(number).padStart(6,"0");
- }
  if(body.action==="lookup_case"){
    const number=normalizeCaseNumber(String(body.case_query||""));
    if(!number)return response({error:"Enter a case number such as 26-1 or 26-000001"},400);
