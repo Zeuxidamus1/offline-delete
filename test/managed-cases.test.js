@@ -220,7 +220,7 @@ test('277 people-search research sources are prioritized before the remaining br
  const page=read('build-pages.mjs');
  const js=read('pages/auth.js');
  const admin=read('supabase/functions/case-admin/index.ts');
- const match=page.match(/const appPages = (\\{.*\\});\\n/);
+ const match=page.match(/^const appPages = (.*);$/m);
  assert.ok(match);
  const rendered=JSON.parse(match[1]).admin;
  assert.ok(rendered.includes('People Search Research Queue'));
