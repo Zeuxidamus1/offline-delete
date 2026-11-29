@@ -20,7 +20,7 @@ Deno.serve(async req=>{
      db.from("removal_channel_registry").select("site_slug,accepted_channel,submission_url,reviewed_at,automated_delivery_approved"),
      db.from("provider_submission_audit").select("site_slug,email_submission_status,authorized_agent_status,customer_action,candidate_email,evidence_url,evidence_type,review_notes,reviewed_at,updated_at"),
      db.from("supported_sites").select("slug,name"),
-     db.from("managed_service_sites").select("site_slug,position").eq("service_type","people_search")
+     db.from("managed_service_sites").select("site_slug,position").eq("service_type","managed_22")
    ]);
    if(registryResult.error||auditResult.error||siteResult.error||positionsResult.error)
      return response({error:"Could not load submission audit"},500);
