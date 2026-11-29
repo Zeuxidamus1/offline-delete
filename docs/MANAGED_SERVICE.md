@@ -53,6 +53,16 @@ The application now supports a managed service campaign with **22 fixed people-s
 - `case_events`: audit history.
 - `case_payment_events`: Stripe webhook receipt records.
 
+### Admin provider procedure library (2026-11-28)
+
+The internal Operations page now has a single selector for source-specific procedures. It displays the currently registered 22 managed targets without opening a stack of new cards. IDCrawl and LocateFamily have first-party, step-by-step runbooks. Other sites show the source registry state and conservative review checklist until their procedures are documented. A collapsed procedure is also attached to each admin case task.
+
+- **IDCrawl**: official removal form https://www.idcrawl.com/remove-my-information asks for the exact IDCrawl page URL and the requester's email; an emailed link must be opened to complete the request. Provider policy https://www.idcrawl.com/privacy recognizes authorized agents where permitted and may demand proof.
+- **LocateFamily**: official instructions https://www.locatefamily.com/removal.html tell users to use the listing's trash icon or a fallback form with specific entry number(s), record URL and valid email. Its FAQ https://locatefamily.com/faq.html describes rejection risks for disposable/invalid email. An agent's authorization for specific requests remains to be confirmed.
+- Both entries were changed in `removal_channel_registry` from `unverified` to `form` only after published provider instructions were reviewed. `automated_delivery_approved=false` for both.
+- The admin frontend disables recording a submission if the registry lacks a documented acceptable channel. The `case-admin` Edge Function independently rejects these receipts server-side for unreviewed/unverified channels or a form without a valid HTTPS URL. This does **not** submit a request, mark removal verified or enable a new website.
+- This release must be tested in GitHub Actions and the updated `case-admin` function deployed; merging GitHub code alone does not update a Supabase Edge Function.
+
 ### Remaining work before any paying launch
 
 - Connect a Stripe merchant account, configure secrets, run Stripe test-mode and signed webhook integration tests.
@@ -70,7 +80,7 @@ The application now supports a managed service campaign with **22 fixed people-s
 **Implemented and active for paid cases:**
 - A database trigger prepares 22 personalized, individually keyed removal requests immediately when a Stripe webhook changes a case from unpaid to paid. It is idempotent.
 - `case_removal_correspondence` stores the prepared request, delivery state and receipt. Customers have RLS-restricted access only to progress fields, not to full internal correspondence.
-- `removal_channel_registry` is a controlled, server-side per-provider register. Thirteen sites now have documented removal-form routes, queued for manual opt-out and customer verification. Nine remain under channel research. The routes are sourced from provider responses, public first-party pages, and recent third-party published instructions; anti-bot controls prevented fully testing every live form.
+- `removal_channel_registry` is a controlled, server-side per-provider register. Fifteen sites now have documented provider-form routes, queued for manual opt-out and customer verification. Seven remain under channel research. This does not establish 15 successfully completed test submissions. The routes are sourced from provider responses, public first-party pages, and recent third-party published instructions; anti-bot controls prevented fully testing every live form.
 - The administrator dashboard displays stored per-customer request drafts, verified official form links, and a **Record Manual Submission** action. This requires a paid case, active authorization and actual submission reference. It does not itself send a request.
 - `case_followup_reminders` schedules a review 14 days after an actual recorded submission. The admin can mark due follow-ups reviewed. No follow-up is falsely described as having been sent.
 - Outbound worker `removal-dispatch` executes from private server-side Cron every six hours. It verifies the preexisting private job token and checks approval and configuration before sending anything.
