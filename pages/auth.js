@@ -1177,7 +1177,7 @@ async function initializeManagedCases(user) {
       }
       card.append(ul);list.append(card);
     }
-    if(!cases.length)list.textContent='No managed cases yet.';
+    if(!cases.length)list.replaceChildren();
   }
   appText('custom-link-count',String(customRequests.length)+'/10');
   const customList=document.getElementById('custom-removal-list');
@@ -1245,50 +1245,22 @@ async function initializeManagedCases(user) {
     });
   }
   appText('managed-case-count',String(cases.length));
+  const casesPanel=document.getElementById('managed-cases-panel');
+  if(casesPanel)casesPanel.hidden=cases.length===0;
   const form=document.getElementById('managed-case-form');
-  if(!form)return;
-  const planButton=document.getElementById('managed-select-basic');
-  const plusButton=document.getElementById('managed-select-plus');
-  const planPreview=document.getElementById('managed-plan-preview');
   const intake=document.getElementById('managed-intake');
   if(intake)intake.hidden=true;
-  form.hidden=true; // Legacy one-time order intake must not create new monthly cases.
-  const profileComplete=Boolean(profile?.first_name&&profile?.last_name&&profile?.consent_to_search);
-  const hasPaidCase=cases.some(c=>c.payment_status==='paid');
-  const activeMembership=membership&&['active','trialing'].includes(membership.status);
-  const renderEnrollment=plan=>{
+  if(form)form.hidden=true; // Legacy one-time order intake must not create new monthly cases.
+  const planButton=document.getElementById('managed-select-basic');
+  const plusButton=document.getElementById('managed-select-plus');
+  function setPlanSelection(plan){
     const plus=plan==='plus';
     if(planButton)planButton.setAttribute('aria-pressed',String(!plus));
     if(plusButton)plusButton.setAttribute('aria-pressed',String(plus));
-    if(planPreview)planPreview.textContent=plus
-      ?'Plus: All Basic services plus customer-submitted website links for review. Proposed at $19.99 per month. Enrollment is not open yet.'
-      :'Basic: Standard supported removals, monitoring, and case tracking. Proposed at $12.99 per month. Enrollment is not open yet.';
-    appText('enroll-plan-status',(plus?'Plus · $19.99':'Basic · $12.99')+' monthly plan preview');
-    appText('enroll-profile-status',profileComplete?'Information complete':'Personal information not yet complete');
-    appText('enroll-payment-status',activeMembership
-      ?'Existing '+(membership.plan_code==='plus_monthly'?'Plus':'Basic')+' subscription: '+membership.status
-      :'New subscription enrollment is not open');
-    appText('enroll-authorization-status',activeMembership
-      ?'New case authorization must be signed separately':'Required once subscription enrollment opens');
-    appText('enroll-case-status',hasPaidCase
-      ?'Existing cases are available in My Cases below'
-      :'No removal case created yet');
-    const next=document.getElementById('enroll-next-message');
-    const nextLink=document.getElementById('enroll-next-link');
-    if(!profileComplete){
-      if(next)next.textContent='Complete your information to prepare for enrollment. No subscription or case will be created yet.';
-      if(nextLink){nextLink.hidden=false;nextLink.href='./profile.html';nextLink.textContent='Complete My Information';}
-    }else if(hasPaidCase){
-      if(next)next.textContent='Your information is saved. You can review your existing case history below while new plans are being prepared.';
-      if(nextLink){nextLink.hidden=false;nextLink.href='#managed-cases-list';nextLink.textContent='View My Cases';}
-    }else{
-      if(next)next.textContent='Your information is ready. Compare Basic and Plus while subscription enrollment is being finalized.';
-      if(nextLink)nextLink.hidden=true;
-    }
-  };
-  planButton?.addEventListener('click',()=>renderEnrollment('basic'));
-  plusButton?.addEventListener('click',()=>renderEnrollment('plus'));
-  renderEnrollment('basic');
+  }
+  planButton?.addEventListener('click',()=>setPlanSelection('basic'));
+  plusButton?.addEventListener('click',()=>setPlanSelection('plus'));
+  setPlanSelection('basic');
 }
 
 async function initializeAdminGmail() {
