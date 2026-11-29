@@ -30,6 +30,9 @@ test('server enforces admin auth and direct evidence for accepted email routes',
  assert.ok(block.includes('authorized_agent_status'));
  assert.ok(!block.includes('automated_delivery_approved:true'));
  assert.ok(!block.includes('removal_dispatch'));
+ const receiptBlock=api.slice(api.indexOf('if(body.action==="record_manual_submission")'),api.indexOf('if(body.action==="update_task")'));
+ assert.ok(receiptBlock.includes('Provider email acceptance and authorized-agent permissions have not been verified.'));
+ assert.ok(receiptBlock.includes('accepted_by_provider'));
 });
 test('audit UI treats email leads as unverified, preserves authorization boundaries',()=>{
  const js=read('pages/auth.js');
