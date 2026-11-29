@@ -85,7 +85,7 @@ async function runScheduledScan(db:any,settings:any,sites:Site[],key:string) {
  const indexed=sites.filter(x=>x.search_mode==="indexed_discovery");
  if(!indexed.length)return "no_sources";
  if(!await reserveBudget(db,indexed.length))return "monthly_budget_exhausted";
- const {data:scan,error:scanError}=await db.from("privacy_scans").insert({user_id:uid,status:"running"}).select("id").single();
+ const {data:scan,error:scanError}=await db.from("privacy_scans").insert({user_id:uid,status:"running",match_version:2}).select("id").single();
  if(scanError||!scan)return "scan_create_failed";
  try{
   const {data:previous,error:previousError}=await db.from("privacy_findings")
