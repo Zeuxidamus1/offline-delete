@@ -944,6 +944,10 @@ async function initializeManagedCases(user) {
     .select('id,case_id,listing_url,site_name,customer_note,status,created_at,submitted_at')
     .eq('user_id',user.id).order('created_at',{ascending:false}));
   const customRequests=customResponse.error?[]:customResponse.data||[];
+  const customFollowupsResponse=await withTimeout(supabase.from('custom_removal_followups')
+    .select('request_id,due_at,status').eq('user_id',user.id));
+  const customFollowups=customFollowupsResponse.error?[]:customFollowupsResponse.data||[];
+
 
 
   let checkoutReady=false;
@@ -1030,7 +1034,7 @@ async function initializeManagedCases(user) {
     }
     if(!cases.length)list.textContent='No managed cases yet.';
   }
-  appText('custom-link-count',String(customRequests.length));
+  appText('custom-link-count',String(customRequests.length)+'/10');
   const customList=document.getElementById('custom-removal-list');
   if(customList){
     customList.replaceChildren();
@@ -1042,6 +1046,8 @@ async function initializeManagedCases(user) {
       info.append(name,link);
       const state=document.createElement('span');state.className='app-pill';
       state.textContent=request.status.replaceAll('_',' ');
+      const reminder=customFollowups.find(f=>f.request_id===request.id);
+      if(reminder?.status==='scheduled')state.title='Follow-up review scheduled for '+formatDate(reminder.due_at);
       line.append(info,state);customList.append(line);
     }
     if(!customRequests.length)customList.textContent='No custom links submitted.';
@@ -1157,6 +1163,7 @@ async function initializeAdminOperations(user) {
     appText('admin-queue-count',String(tasks.filter(x=>['research_needed','manual_action','customer_action'].includes(x.status)).length));
     appText('admin-task-total',String(tasks.length));
     const customRequests=(data.custom_requests||[]).filter(item=>visibleCaseIds.has(item.case_id));
+    const customReminderMap=new Map((data.custom_followups||[]).map(x=>[x.request_id,x]));
     appText('admin-custom-total',String(customRequests.length));
     const customRoot=document.getElementById('admin-custom-list');
     if(customRoot){
@@ -1167,6 +1174,8 @@ async function initializeAdminOperations(user) {
         const entry=document.createElement('div');entry.className='admin-task-entry';
         const heading=document.createElement('strong');heading.textContent=item.site_name+' · Case '+item.case_id.slice(0,8).toUpperCase();
         const detail=document.createElement('small');detail.textContent=item.status.replaceAll('_',' ');
+        const reminder=customReminderMap.get(item.id);
+        if(reminder?.status==='scheduled')detail.textContent+=' · Follow-up review: '+formatDate(reminder.due_at);
         const url=document.createElement('a');
         url.textContent='Open customer-submitted listing';url.target='_blank';url.rel='noopener noreferrer';
         try{const u=new URL(item.listing_url);if(u.protocol==='https:')url.href=u.href;}catch{}
@@ -1201,6 +1210,19 @@ async function initializeAdminOperations(user) {
         if(!caseRow||caseRow.payment_status!=='paid'||revoked||item.status==='verified_removed')save.disabled=true;
         const controls=document.createElement('div');controls.className='admin-task-controls';
         controls.append(select,save);
+        if(reminder?.status==='scheduled'&&new Date(reminder.due_at).getTime()<=Date.now()){
+          const review=makeAction('Follow-up Reviewed','listing-secondary',async()=>{
+            if(!window.confirm('Mark reviewed only after checking the provider response. No message is sent by this action.'))return;
+            review.disabled=true;
+            const {data:result,error}=await supabase.functions.invoke('case-admin',{
+              method:'POST',body:{action:'review_custom_followup',custom_followup_id:reminder.id}
+            });
+            if(error||!result?.reminder){review.disabled=false;detail.textContent='Follow-up review failed.';return;}
+            detail.textContent='Follow-up reviewed';
+          });
+          if(!caseRow||caseRow.payment_status!=='paid'||revoked)review.disabled=true;
+          controls.append(review);
+        }
         if(url.href)entry.append(heading,url,detail,controls);
         else entry.append(heading,detail,controls);
         customRoot.append(entry);
