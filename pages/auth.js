@@ -51,6 +51,17 @@ if (page === 'home') {
     password.autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
     status.textContent = '';
   };
+  for(const link of document.querySelectorAll('[data-choose-plan]')){
+    link.addEventListener('click',async event=>{
+      const choice=link.dataset.choosePlan;
+      if(!['basic_monthly','plus_monthly'].includes(choice))return;
+      sessionStorage.setItem('privacyducks:selected_plan',choice);
+      try{
+        const {data}=await auth.getUser();
+        if(data?.user){event.preventDefault();window.location.assign('./managed.html?choose='+choice);}
+      }catch{}
+    });
+  }
   signinTab?.addEventListener('click', () => switchMode('signin'));
   signupTab?.addEventListener('click', () => switchMode('signup'));
 }
@@ -1151,6 +1162,99 @@ async function initializeSubscriptionBillingDetails(){
  }
 }
 
+
+async function initializeSubscriptionFulfillmentPanel(membership) {
+  const panel=document.getElementById('subscription-case-panel');
+  const summary=document.getElementById('subscription-provider-summary');
+  const list=document.getElementById('subscription-provider-tasks');
+  const plusPanel=document.getElementById('subscription-plus-custom-panel');
+  const form=document.getElementById('subscription-custom-form');
+  const availability=document.getElementById('subscription-custom-availability');
+  const customList=document.getElementById('subscription-custom-list');
+  const feedback=document.getElementById('subscription-custom-feedback');
+  if(!panel||!summary||!list||!form||!customList)return;
+  let currentCase=null;
+  async function refresh(){
+    summary.textContent='Loading verified provider progress…';
+    list.replaceChildren();
+    try{
+      const {data,error}=await withTimeout(supabase.functions.invoke('subscription-fulfillment',{method:'GET'}));
+      if(error||!data?.cases)throw Error('Unable to load fulfillment records');
+      currentCase=data.cases.find(c=>c.membership_id===membership?.id)||null;
+      if(!currentCase){
+        summary.textContent='No authorized monthly case has been created yet.';
+        if(plusPanel)plusPanel.hidden=true;
+        return;
+      }
+      appText('subscription-case-status','Case '+currentCase.case_number+' · '+currentCase.status.replaceAll('_',' '));
+      const tasks=data.tasks.filter(t=>t.case_id===currentCase.id);
+      const removed=tasks.filter(t=>t.status==='verified_removed').length;
+      const submitted=tasks.filter(t=>['submitted','awaiting_reply'].includes(t.status)).length;
+      summary.textContent=currentCase.status==='awaiting_review'
+        ? 'Awaiting staff review. Provider tasks appear only after a supported website is approved.'
+        : tasks.length+' approved provider tasks · '+submitted+' submitted or awaiting reply · '+removed+' independently verified removed.';
+      if(!tasks.length){
+        const note=document.createElement('p');
+        note.textContent='No provider submissions or removals have been recorded for this monthly case.';
+        list.append(note);
+      }
+      for(const task of tasks){
+        const line=document.createElement('div');line.className='managed-case-site';
+        const site=document.createElement('span');site.textContent=task.site_slug.replaceAll('-',' ');
+        const state=document.createElement('span');state.className='app-pill';
+        state.textContent=task.status.replaceAll('_',' ');
+        line.append(site,state);list.append(line);
+      }
+      if(plusPanel){
+        plusPanel.hidden=membership?.plan_code!=='plus_monthly';
+        const ready=data.custom_reviews_enabled&&membership?.status==='active'&&currentCase.status==='active';
+        form.hidden=!ready;
+        if(availability)availability.textContent=ready
+          ? 'Submit up to five public listing URLs per billing period for review. Submission does not guarantee removal.'
+          : 'Custom URL reviews are not open for this case yet. No request is submitted until the service is enabled.';
+      }
+      customList.replaceChildren();
+      const custom=data.custom_requests.filter(r=>r.case_id===currentCase.id);
+      for(const item of custom){
+        const line=document.createElement('div');line.className='managed-case-site';
+        const description=document.createElement('span');
+        description.textContent=item.site_name+' · '+item.listing_url;
+        const state=document.createElement('span');state.className='app-pill';
+        state.textContent=item.status.replaceAll('_',' ');
+        line.append(description,state);customList.append(line);
+      }
+      if(!custom.length)customList.textContent='No custom website review requests recorded.';
+    }catch{
+      summary.textContent='Could not verify monthly fulfillment progress. Refresh to try again.';
+      if(plusPanel)plusPanel.hidden=true;
+    }
+  }
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(!currentCase||!form.reportValidity())return;
+    const button=document.getElementById('subscription-custom-submit');
+    const payload={action:'submit_custom',case_id:currentCase.id,
+      site_name:document.getElementById('subscription-custom-site').value.trim(),
+      listing_url:document.getElementById('subscription-custom-url').value.trim(),
+      customer_note:document.getElementById('subscription-custom-note').value.trim()};
+    button.disabled=true;
+    feedback.textContent='Submitting your URL for review…';
+    try{
+      const {data,error}=await supabase.functions.invoke('subscription-fulfillment',{method:'POST',body:payload});
+      if(error||!data?.accepted){
+        let reason=data?.error||'Could not submit the review request.';
+        try{const e=await error?.context?.json();if(e?.error)reason=e.error;}catch{}
+        throw Error(reason);
+      }
+      form.reset();
+      feedback.textContent='Review request recorded. This is not a completed removal.';
+      await refresh();
+    }catch(e){feedback.textContent=e.message||'Could not save your request.';}
+    finally{button.disabled=false;}
+  });
+  await refresh();
+}
+
 async function initializeManagedCases(user) {
   const [profiles,casesResponse,authorizationsResponse,sitesResponse]=await Promise.all([
     withTimeout(supabase.from('customer_profiles').select('first_name,last_name,consent_to_search,customer_number').eq('user_id',user.id).maybeSingle()),
@@ -1201,6 +1305,7 @@ async function initializeManagedCases(user) {
   if(realSubscriptionCase)appText('subscription-case-status',
     'Case '+realSubscriptionCase.case_number+' · '+realSubscriptionCase.status.replaceAll('_',' '));
   initializeSubscriptionBillingDetails();
+  if(realSubscriptionCase)initializeSubscriptionFulfillmentPanel(membership);
   const billingPanel=document.getElementById('subscription-billing');
   const manageButton=document.getElementById('subscription-manage');
   const cancelButton=document.getElementById('subscription-cancel');
@@ -1620,6 +1725,12 @@ async function initializeManagedCases(user) {
   });
   basicSelectionButton?.addEventListener('click',()=>savePlanSelection('basic_monthly'));
   plusSelectionButton?.addEventListener('click',()=>savePlanSelection('plus_monthly'));
+  const pendingPlan=new URLSearchParams(window.location.search).get('choose')||
+    sessionStorage.getItem('privacyducks:selected_plan');
+  if(['basic_monthly','plus_monthly'].includes(pendingPlan)){
+    sessionStorage.removeItem('privacyducks:selected_plan');
+    await savePlanSelection(pendingPlan);
+  }
 
 }
 
@@ -1963,6 +2074,132 @@ function initializeAdminBilling(){
  load();
 }
 
+
+async function initializeAdminMonthlyFulfillment(){
+  const root=document.getElementById('admin-monthly-case-list');
+  const status=document.getElementById('admin-monthly-status');
+  const refreshButton=document.getElementById('admin-monthly-refresh');
+  if(!root||!status||!refreshButton)return;
+  const statesForTask=['research_needed','manual_action','ready_to_send','submitted','awaiting_reply','customer_action','verified_removed','unable_to_verify','not_found','closed'];
+  const statesForCustom=['review_needed','research_needed','manual_action','submitted','awaiting_reply','needs_customer','verified_removed','unable_to_verify','rejected'];
+  const field=(label,max=1500)=>{
+    const wrapper=document.createElement('label');wrapper.textContent=label;
+    const input=document.createElement('input');input.maxLength=max;
+    wrapper.append(input);return {wrapper,input};
+  };
+  async function send(body,output){
+    output.textContent='Saving verified operations record…';
+    const {data,error}=await supabase.functions.invoke('subscription-fulfillment',{method:'POST',body});
+    if(error||!data){
+      let reason=data?.error||'Operation unavailable.';
+      try{const e=await error?.context?.json();if(e?.error)reason=e.error;}catch{}
+      throw Error(reason);
+    }
+    if(data.error)throw Error(data.error);
+    return data;
+  }
+  const editForm=(caseId,record,kind)=>{
+    const form=document.createElement('form');form.className='managed-case-form';
+    const statusLabel=document.createElement('label');statusLabel.textContent='Review status';
+    const select=document.createElement('select');
+    const values=kind==='task'?statesForTask:statesForCustom;
+    for(const value of values){
+      const opt=document.createElement('option');opt.value=value;opt.textContent=value.replaceAll('_',' ');
+      select.append(opt);
+    }
+    select.value=record.status;statusLabel.append(select);
+    const provider=field('Provider submission reference',1500);
+    provider.input.value=record.provider_reference||'';
+    const verification=field('Independent removal verification',1500);
+    verification.input.value=record.verification_reference||'';
+    const note=field('Internal review note (not shown to customers)',1500);
+    note.input.value=record.internal_note||'';
+    const save=document.createElement('button');save.type='submit';save.className='listing-secondary';
+    save.textContent='Save actual outcome';
+    const result=document.createElement('small');result.setAttribute('role','status');
+    form.append(statusLabel,provider.wrapper,verification.wrapper,note.wrapper,save,result);
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();save.disabled=true;
+      try{
+        await send({action:kind==='task'?'update_task':'review_custom',
+          case_id:caseId,record_id:record.id,status:select.value,
+          provider_reference:provider.input.value,verification_reference:verification.input.value,
+          internal_note:note.input.value},result);
+        result.textContent='Outcome saved.';
+        await load();
+      }catch(e){result.textContent=e.message||'Could not save.';}
+      finally{save.disabled=false;}
+    });
+    return form;
+  };
+  async function load(){
+    status.textContent='Checking monthly subscription work…';root.replaceChildren();
+    try{
+      const {data,error}=await withTimeout(supabase.functions.invoke('subscription-fulfillment',{
+        method:'POST',body:{action:'admin_list'}
+      }));
+      if(error||!data?.cases)throw Error('Monthly work queue unavailable');
+      const cases=data.cases||[];
+      status.textContent=cases.length+' genuine monthly cases. '+
+        (data.fulfillment_enabled?'Monthly fulfillment controls available.':
+         'Monthly fulfillment activation remains disabled.');
+      if(!cases.length){root.textContent='No monthly subscription cases exist yet.';return;}
+      for(const item of cases){
+        const card=document.createElement('details');card.className='managed-case-card';
+        const title=document.createElement('summary');
+        title.textContent='Case '+item.case_number+' · '+item.status.replaceAll('_',' ');
+        card.append(title);
+        const taskList=(data.tasks||[]).filter(t=>t.case_id===item.id);
+        const customList=(data.custom_requests||[]).filter(t=>t.case_id===item.id);
+        const count=document.createElement('p');
+        count.textContent=taskList.length+' provider tasks · '+customList.length+' custom URL reviews';
+        card.append(count);
+        if(data.fulfillment_enabled&&item.status==='awaiting_review'){
+          const activate=document.createElement('button');activate.type='button';
+          activate.className='listing-secondary';activate.textContent='Activate approved providers';
+          const message=document.createElement('small');message.setAttribute('role','status');
+          activate.addEventListener('click',async()=>{
+            if(!window.confirm('Create tasks only for approved provider websites for this paid, authorized case?'))return;
+            activate.disabled=true;
+            try{await send({action:'activate_case',case_id:item.id},message);await load();}
+            catch(e){message.textContent=e.message||'Activation unavailable.';activate.disabled=false;}
+          });
+          card.append(activate,message);
+        }
+        for(const task of taskList){
+          const details=document.createElement('details');details.className='managed-case-card';
+          const heading=document.createElement('summary');
+          heading.textContent=task.site_slug.replaceAll('-',' ')+' · '+task.status.replaceAll('_',' ');
+          details.append(heading);
+          if(data.fulfillment_enabled&&item.status==='active')
+            details.append(editForm(item.id,task,'task'));
+          card.append(details);
+        }
+        for(const request of customList){
+          const details=document.createElement('details');details.className='managed-case-card';
+          const heading=document.createElement('summary');
+          heading.textContent='Custom: '+request.site_name+' · '+request.status.replaceAll('_',' ');
+          details.append(heading);
+          const link=document.createElement('a');
+          try{const u=new URL(request.listing_url);if(u.protocol==='https:'){
+            link.href=u.href;link.target='_blank';link.rel='noopener noreferrer';
+            link.textContent='View submitted listing';details.append(link);
+          }}catch{}
+          if(request.customer_note){
+            const note=document.createElement('p');note.textContent=request.customer_note;details.append(note);
+          }
+          if(data.fulfillment_enabled&&item.status==='active')
+            details.append(editForm(item.id,request,'custom'));
+          card.append(details);
+        }
+        root.append(card);
+      }
+    }catch{status.textContent='Could not load monthly fulfillment records. Refresh to retry.';}
+  }
+  refreshButton.addEventListener('click',load);
+  await load();
+}
+
 async function initializeAdminOperations(user) {
   const access=document.getElementById('admin-access-state');
   const {data:role,error:roleError}=await withTimeout(supabase.from('case_administrators').select('user_id').eq('user_id',user.id).maybeSingle());
@@ -1970,6 +2207,7 @@ async function initializeAdminOperations(user) {
   if(role&&!roleError&&nav)nav.hidden=false;
   if(roleError||!role){if(access)access.textContent='Administrator access required.';return;}
   initializeAdminBilling();
+  initializeAdminMonthlyFulfillment();
   initializeAdminCaseTools();
   initializeAdminGmail();
   const load=async()=>{
