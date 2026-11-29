@@ -45,6 +45,8 @@ test('profile URL name can support a candidate when title is generic',()=>{
  assert.equal(m.url,'https://www.fastpeoplesearch.com/people/jacob-russo/ab12?src=index');
  assert.equal(match('https://www.fastpeoplesearch.com/people/jacob-russo',
   'Megan Picard - Public Records'),null);
+ assert.equal(match('https://www.fastpeoplesearch.com/people/jacob-russo',
+  'Public Records','NAME: Megan Picard\\nBORN: Aug 1989'),null);
 });
 
 test('accept single initial only between first and last name',()=>{
