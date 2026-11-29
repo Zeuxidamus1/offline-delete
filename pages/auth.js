@@ -11,8 +11,9 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
 });
 
 const { auth } = supabase;
-const signIn = new URL('./', window.location.href);
-const home = new URL('./home.html', signIn);
+const signIn = new URL('./signin.html', window.location.href);
+const home = new URL('./', window.location.href);
+const dashboard = new URL('./dashboard.html', home);
 const page = document.body.dataset.page;
 const signInButton = document.querySelector('#github-signin');
 const passwordForm = document.querySelector('#password-auth');
@@ -33,6 +34,25 @@ function go(destination) {
 }
 
 let recoveryUserId;
+let homeAuthMode = 'signin';
+if (page === 'home') {
+  const signinTab = document.querySelector('#home-signin-tab');
+  const signupTab = document.querySelector('#home-signup-tab');
+  const submit = document.querySelector('#home-auth-submit');
+  const title = document.querySelector('#home-auth-title');
+  const password = document.querySelector('#password');
+  const switchMode = mode => {
+    homeAuthMode = mode;
+    signinTab.setAttribute('aria-pressed', String(mode === 'signin'));
+    signupTab.setAttribute('aria-pressed', String(mode === 'signup'));
+    submit.textContent = mode === 'signup' ? 'Create account' : 'Sign in';
+    title.textContent = mode === 'signup' ? 'Create your account' : 'Welcome to PrivacyDucks';
+    password.autocomplete = mode === 'signup' ? 'new-password' : 'current-password';
+    status.textContent = '';
+  };
+  signinTab?.addEventListener('click', () => switchMode('signin'));
+  signupTab?.addEventListener('click', () => switchMode('signup'));
+}
 if (page === 'signin') {
   const recovery = document.createElement('div');
   recovery.innerHTML = `
@@ -164,13 +184,13 @@ if (passwordForm) {
     const submit = passwordForm.querySelector('button');
     const values = new FormData(passwordForm);
     const credentials = { email: values.get('email').trim(), password: values.get('password') };
-    const signingUp = page === 'signup';
+    const signingUp = page === 'signup' || (page === 'home' && homeAuthMode === 'signup');
     submit.disabled = true;
-    signInButton.disabled = true;
+    if (signInButton) signInButton.disabled = true;
     status.textContent = signingUp ? 'Creating your account…' : 'Signing you in…';
     try {
       const { data, error } = await withTimeout(signingUp
-        ? auth.signUp({ ...credentials, options: { emailRedirectTo: signIn.href } })
+        ? auth.signUp({ ...credentials, options: { emailRedirectTo: home.href } })
         : auth.signInWithPassword(credentials));
       if (error) {
         const messages = {
@@ -184,7 +204,7 @@ if (passwordForm) {
         status.textContent = messages[error.code] ??
           (signingUp ? 'We couldn’t create your account. Try again.' : 'We couldn’t sign you in. Try again.');
       } else if (data.session) {
-        go(home);
+        go(dashboard);
       } else if (signingUp) {
         status.textContent = 'Check your email to confirm your account.';
       } else {
@@ -194,7 +214,7 @@ if (passwordForm) {
       status.textContent = error.message === 'timeout' ? 'Sign-in is taking too long. Check your connection and try again.' : 'Authentication is temporarily unavailable. Try again.';
     } finally {
       submit.disabled = false;
-      signInButton.disabled = false;
+      if (signInButton) signInButton.disabled = false;
     }
   });
 }
@@ -206,7 +226,7 @@ if (signInButton) {
     try {
       const { error } = await withTimeout(auth.signInWithOAuth({
         provider: 'github',
-        options: { redirectTo: signIn.href }
+        options: { redirectTo: home.href }
       }));
       if (error) throw error;
     } catch {
@@ -1181,12 +1201,22 @@ try {
     } else if (user && !recoveryUserId) {
       go(home);
     }
+  } else if (page === 'home' && !user) {
+    // The homepage is public. Visitors may browse and use the account card without a session.
   } else if (!user && (!error || error.name === 'AuthSessionMissingError' || error.status === 401 || error.status === 403)) {
     go(signIn);
   } else if (!user) {
     const authFeedback = status || document.querySelector('#app-status');
     if (authFeedback) authFeedback.textContent = 'We couldn’t verify your session. Refresh to try again.';
   } else {
+    if (page === 'home') {
+      const card = document.getElementById('home-auth-card');
+      const signedIn = document.getElementById('home-signedin-card');
+      if (card) card.hidden = true;
+      if (signedIn) signedIn.hidden = false;
+      document.querySelectorAll('[data-auth-only]').forEach(node => { node.hidden = false; });
+      document.querySelectorAll('[data-guest-only]').forEach(node => { node.hidden = true; });
+    }
     // Attach logout immediately, even if the page's account data takes time to load.
     const button = document.querySelector('#signout');
     const authFeedback = document.querySelector('#status') || document.querySelector('#app-status');
@@ -1200,7 +1230,7 @@ try {
         try {
           const { error: signOutError } = await withTimeout(auth.signOut({ scope: 'local' }));
           if (signOutError) throw signOutError;
-          go(signIn);
+          go(home);
         } catch {
           if (authFeedback) authFeedback.textContent = 'We couldn’t sign you out. Try again.';
           button.disabled = false;
