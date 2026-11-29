@@ -13,8 +13,111 @@ Deno.serve(async req=>{
  const db=createClient(url,service,{auth:{persistSession:false}});
  const {data:admin,error:adminErr}=await db.from("case_administrators").select("user_id").eq("user_id",user.id).maybeSingle();
  if(adminErr||!admin)return response({error:"Administrator access required"},403);
- let body:{action?:string;task_id?:string;status?:string;note?:string;delivery_reference?:string;reminder_id?:string;custom_id?:string;submission_reference?:string;verification_reference?:string;custom_followup_id?:string;site_slug?:string;email_submission_status?:string;authorized_agent_status?:string;customer_action?:string;candidate_email?:string;review_notes?:string;provider_row?:number;provider_review_status?:string;channel_state?:string;method?:string;optout_candidate_url?:string;evidence_url?:string;evidence_basis?:string;agent_support?:string;customer_verification?:string;research_notes?:string;evidence_type?:string};
+ let body:{case_query?:string;notification_id?:number;message_id?:string;decision?:string;verification_evidence?:string;action?:string;task_id?:string;status?:string;note?:string;delivery_reference?:string;reminder_id?:string;custom_id?:string;submission_reference?:string;verification_reference?:string;custom_followup_id?:string;site_slug?:string;email_submission_status?:string;authorized_agent_status?:string;customer_action?:string;candidate_email?:string;review_notes?:string;provider_row?:number;provider_review_status?:string;channel_state?:string;method?:string;optout_candidate_url?:string;evidence_url?:string;evidence_basis?:string;agent_support?:string;customer_verification?:string;research_notes?:string;evidence_type?:string};
  try{body=await req.json()}catch{return response({error:"Invalid request"},400)}
+
+ // Exact paid case search. A shorthand such as 26-1 is normalized to 26-000001.
+ function normalizeCaseNumber(value:string){
+   const m=/^([0-9]{2})-0*([1-9][0-9]{0,5})$/.exec(value.trim());
+   if(!m)return null;
+   const number=Number(m[2]);
+   if(number<1||number>999999)return null;
+   return m[1]+"-"+String(number).padStart(6,"0");
+ }
+ if(body.action==="lookup_case"){
+   const number=normalizeCaseNumber(String(body.case_query||""));
+   if(!number)return response({error:"Enter a case number such as 26-1 or 26-000001"},400);
+   const {data:c,error:caseError}=await db.from("removal_cases")
+     .select("id,case_number,user_id,authorization_id,service_type,status,price_cents,currency,payment_status,paid_at,created_at,updated_at")
+     .eq("case_number",number).eq("payment_status","paid").maybeSingle();
+   if(caseError)return response({error:"Unable to search cases"},500);
+   if(!c)return response({error:"No paid case found for "+number},404);
+   const [person,a,tasks,correspondence,events,messages,updates,siteNames]=await Promise.all([
+     db.from("customer_profiles").select("first_name,middle_name,last_name,alternate_name,phone,street_address,city,state,postal_code,updated_at").eq("user_id",c.user_id).maybeSingle(),
+     db.from("customer_authorizations").select("signed_name,signed_at,revoked_at").eq("id",c.authorization_id).maybeSingle(),
+     db.from("case_site_tasks").select("id,site_slug,status,channel,listing_url,internal_note,updated_at").eq("case_id",c.id).order("created_at"),
+     db.from("case_removal_correspondence").select("id,task_id,site_slug,channel,delivery_status,delivery_reference,subject,body,submitted_at").eq("case_id",c.id),
+     db.from("case_events").select("id,event_type,site_slug,detail,created_at").eq("case_id",c.id).order("created_at",{ascending:false}).limit(100),
+     db.from("case_provider_messages").select("id,site_slug,task_id,direction,external_message_id,in_reply_to,sender_email,recipient_email,subject,body_internal,suggested_outcome,review_status,received_at").eq("case_id",c.id).order("received_at",{ascending:false}).limit(100),
+     db.from("customer_case_updates").select("site_slug,status,message,created_at").eq("case_id",c.id).order("created_at",{ascending:false}).limit(100),
+     db.from("supported_sites").select("slug,name")
+   ]);
+   if([person,a,tasks,correspondence,events,messages,updates,siteNames].some(r=>r.error))
+      return response({error:"Unable to load protected case file"},500);
+   const account=await db.auth.admin.getUserById(c.user_id);
+   return response({case:c,profile:person.data,authorization:a.data,
+     account_email:account.data?.user?.email||null,
+     tasks:tasks.data||[],correspondence:correspondence.data||[],
+     events:events.data||[],messages:messages.data||[],
+     updates:updates.data||[],sites:siteNames.data||[]});
+ }
+ if(body.action==="list_notifications"){
+   const {data,error}=await db.from("admin_notifications")
+     .select("id,event_type,case_number,case_id,title,created_at,read_at,emailed_at")
+     .order("created_at",{ascending:false}).limit(100);
+   if(error)return response({error:"Unable to load notifications"},500);
+   return response({notifications:data||[]});
+ }
+ if(body.action==="mark_notification_read"){
+   const id=Number(body.notification_id);
+   if(!Number.isSafeInteger(id)||id<1)return response({error:"Invalid notification"},400);
+   const {data,error}=await db.from("admin_notifications")
+      .update({read_at:new Date().toISOString()}).eq("id",id)
+      .select("id,read_at").maybeSingle();
+   if(error||!data)return response({error:"Notification unavailable"},404);
+   return response({notification:data});
+ }
+ if(body.action==="review_provider_reply"){
+   const id=String(body.message_id||"");
+   const action=String(body.decision||"");
+   const evidence=String(body.verification_evidence||"").trim();
+   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+   if(!uuid.test(id)||!["acknowledged","needs_customer","verified_removed","request_rejected"].includes(action))
+     return response({error:"Invalid reply review"},400);
+   if(action==="verified_removed"&&evidence.length<30)
+     return response({error:"Document at least 30 characters of actual provider confirmation or independent removal evidence"},400);
+   const {data:message,error:messageError}=await db.from("case_provider_messages")
+     .select("id,case_id,user_id,task_id,site_slug,review_status").eq("id",id).eq("direction","inbound").maybeSingle();
+   if(messageError||!message)return response({error:"Provider response not found"},404);
+   if(message.review_status!=="awaiting_review")return response({error:"Response already reviewed"},409);
+   const {data:caseRow}=await db.from("removal_cases")
+     .select("payment_status,authorization_id,status").eq("id",message.case_id).maybeSingle();
+   const {data:authRow}=caseRow?await db.from("customer_authorizations")
+     .select("revoked_at").eq("id",caseRow.authorization_id).maybeSingle():{data:null};
+   if(caseRow?.payment_status!=="paid"||!authRow||authRow.revoked_at)
+      return response({error:"A paid case with active authorization is required"},403);
+   const {data:task}=await db.from("case_site_tasks").select("id,status").eq("id",message.task_id).eq("case_id",message.case_id).maybeSingle();
+   if(!task)return response({error:"Provider task missing"},404);
+   if(action==="verified_removed"&&!["sent","awaiting_reply"].includes(task.status))
+      return response({error:"A previously submitted request is required for verified removal"},409);
+   const now=new Date().toISOString();
+   const {data:reviewed,error:reviewError}=await db.from("case_provider_messages")
+     .update({review_status:"reviewed",reviewed_at:now,reviewed_by:user.id}).eq("id",id)
+     .eq("review_status","awaiting_review").select("id").maybeSingle();
+   if(reviewError||!reviewed)return response({error:"Review already processed"},409);
+   const statusMap:{[key:string]:string}={needs_customer:"customer_action",verified_removed:"verified_removed",request_rejected:"unable_to_verify"};
+   if(statusMap[action]){
+      const {error:updateError}=await db.from("case_site_tasks").update({
+       status:statusMap[action],last_action_at:now,updated_at:now
+      }).eq("id",message.task_id);
+      if(updateError)return response({error:"Task status update failed; administrator review required"},500);
+   }
+   const customerUpdateStatus:{[key:string]:string}={needs_customer:"needs_customer",verified_removed:"verified_removed",request_rejected:"unable_to_complete"};
+   const publicMessage:{[key:string]:string}={
+     needs_customer:"Provider requires your verification.",
+     verified_removed:"Removal verified after provider response review.",
+     request_rejected:"Provider declined the removal request."
+   };
+   if(customerUpdateStatus[action]){
+     await db.from("customer_case_updates").insert({case_id:message.case_id,user_id:message.user_id,
+       site_slug:message.site_slug,status:customerUpdateStatus[action],message:publicMessage[action]});
+   }
+   await db.from("case_events").insert({
+     case_id:message.case_id,user_id:message.user_id,site_slug:message.site_slug,actor_id:user.id,
+     event_type:"provider_reply_reviewed",detail:"Provider response reviewed: "+action+(evidence?"; evidence recorded in restricted case file.":"")
+   });
+   return response({reviewed:true,decision:action});
+ }
  if(body.action==="list_submission_audit"){
    const [registryResult,auditResult,siteResult,positionsResult]=await Promise.all([
      db.from("removal_channel_registry").select("site_slug,accepted_channel,submission_url,reviewed_at,automated_delivery_approved"),
@@ -172,7 +275,7 @@ Deno.serve(async req=>{
  }
  if(body.action==="list"){
    const {data:cases,error:caseError}=await db.from("removal_cases")
-      .select("id,user_id,authorization_id,status,price_cents,payment_status,created_at,updated_at").order("created_at",{ascending:false}).limit(100);
+      .select("id,case_number,service_type,user_id,authorization_id,status,price_cents,payment_status,paid_at,created_at,updated_at").order("created_at",{ascending:false}).limit(100);
    if(caseError)return response({error:"Unable to load cases"},500);
    const {data:sites}=await db.from("supported_sites").select("slug,name,search_url,optout_url,terms_reviewed,search_mode");
    const authIds=(cases||[]).map(x=>x.authorization_id).filter(Boolean);
