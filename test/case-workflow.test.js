@@ -30,7 +30,7 @@ test('new subscription checkout stays disabled while legacy paid cases remain su
  assert.ok(client.includes("service_type:'basic_10',price_cents:2499"));
  assert.ok(client.includes("No case number is issued until payment is confirmed."));
  assert.ok(client.includes("if(intake)intake.hidden=true;"));
- assert.ok(client.includes("Enrollment Coming Soon"));
+ assert.ok(client.includes("Enrollment is not open yet."));
  assert.ok(checkout.includes('BASIC10_FULFILLMENT_APPROVED'));
  assert.ok(checkout.includes('caseRow.service_type!=="basic_10"'));
  assert.ok(checkout.includes('caseRow.price_cents!==2499'));
