@@ -13,7 +13,7 @@ Deno.serve(async req=>{
  const db=createClient(url,service,{auth:{persistSession:false}});
  const {data:admin,error:adminErr}=await db.from("case_administrators").select("user_id").eq("user_id",user.id).maybeSingle();
  if(adminErr||!admin)return response({error:"Administrator access required"},403);
- let body:{action?:string;task_id?:string;status?:string;note?:string;delivery_reference?:string;reminder_id?:string;custom_id?:string;submission_reference?:string;verification_reference?:string};
+ let body:{action?:string;task_id?:string;status?:string;note?:string;delivery_reference?:string;reminder_id?:string;custom_id?:string;submission_reference?:string;verification_reference?:string;custom_followup_id?:string};
  try{body=await req.json()}catch{return response({error:"Invalid request"},400)}
  if(body.action==="list"){
    const {data:cases,error:caseError}=await db.from("removal_cases")
@@ -24,19 +24,41 @@ Deno.serve(async req=>{
    const {data:authorizations}=authIds.length?await db.from("customer_authorizations")
       .select("id,revoked_at").in("id",authIds):{data:[]};
    const ids=(cases||[]).map(x=>x.id);
-   if(!ids.length)return response({cases:[],tasks:[],customers:[],sites:sites||[],authorizations:[],correspondence:[],channels:[],followups:[],custom_requests:[]});
+   if(!ids.length)return response({cases:[],tasks:[],customers:[],sites:sites||[],authorizations:[],correspondence:[],channels:[],followups:[],custom_requests:[],custom_followups:[]});
    const users=[...new Set((cases||[]).map(x=>x.user_id))];
-   const [taskResult,profileResult,lettersResult,channelResult,followupResult,customResult]=await Promise.all([
+   const [taskResult,profileResult,lettersResult,channelResult,followupResult,customResult,customFollowupResult]=await Promise.all([
      db.from("case_site_tasks").select("id,case_id,user_id,site_slug,status,channel,internal_note,updated_at")
        .in("case_id",ids).order("updated_at",{ascending:false}).limit(2200),
      db.from("customer_profiles").select("user_id,first_name,last_name").in("user_id",users),
      db.from("case_removal_correspondence").select("id,case_id,task_id,site_slug,channel,delivery_status,subject,body,delivery_reference,submitted_at").in("case_id",ids).limit(2200),
      db.from("removal_channel_registry").select("site_slug,accepted_channel,submission_url,reviewed_at,review_notes,automated_delivery_approved"),
      db.from("case_followup_reminders").select("id,case_id,site_slug,due_at,status").in("case_id",ids).limit(2200),
-     db.from("custom_removal_requests").select("id,case_id,user_id,listing_url,site_name,customer_note,status,created_at,submission_reference,submitted_at").in("case_id",ids).limit(1000)
+     db.from("custom_removal_requests").select("id,case_id,user_id,listing_url,site_name,customer_note,status,created_at,submission_reference,submitted_at").in("case_id",ids).limit(1000),
+     db.from("custom_removal_followups").select("id,request_id,case_id,user_id,due_at,status").in("case_id",ids).limit(1000)
    ]);
-   if(taskResult.error||profileResult.error||lettersResult.error||channelResult.error||followupResult.error||customResult.error)return response({error:"Unable to load case details"},500);
-   return response({cases,tasks:taskResult.data||[],customers:profileResult.data||[],sites:sites||[],authorizations:authorizations||[],correspondence:lettersResult.data||[],channels:channelResult.data||[],followups:followupResult.data||[],custom_requests:customResult.data||[]});
+   if(taskResult.error||profileResult.error||lettersResult.error||channelResult.error||followupResult.error||customResult.error||customFollowupResult.error)return response({error:"Unable to load case details"},500);
+   return response({cases,tasks:taskResult.data||[],customers:profileResult.data||[],sites:sites||[],authorizations:authorizations||[],correspondence:lettersResult.data||[],channels:channelResult.data||[],followups:followupResult.data||[],custom_requests:customResult.data||[],custom_followups:customFollowupResult.data||[]});
+ }
+ if(body.action==="review_custom_followup"){
+   const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+   if(!uuid.test(body.custom_followup_id||""))return response({error:"Invalid custom follow-up"},400);
+   const {data:reminder}=await db.from("custom_removal_followups")
+     .select("id,case_id,user_id,status,due_at").eq("id",body.custom_followup_id).maybeSingle();
+   if(!reminder||reminder.status!=="scheduled")return response({error:"Follow-up not pending"},409);
+   if(new Date(reminder.due_at).getTime()>Date.now())return response({error:"Follow-up not yet due"},409);
+   const {data:caseRow}=await db.from("removal_cases").select("payment_status,authorization_id")
+     .eq("id",reminder.case_id).eq("user_id",reminder.user_id).maybeSingle();
+   if(caseRow?.payment_status!=="paid")return response({error:"Paid case required"},403);
+   const {data:authorization}=await db.from("customer_authorizations").select("revoked_at")
+     .eq("id",caseRow.authorization_id).eq("user_id",reminder.user_id).maybeSingle();
+   if(!authorization||authorization.revoked_at)return response({error:"Authorization revoked"},403);
+   const {data:reviewed,error:reviewError}=await db.from("custom_removal_followups")
+     .update({status:"reviewed",reviewed_at:new Date().toISOString()})
+     .eq("id",reminder.id).eq("status","scheduled").select("id,status").maybeSingle();
+   if(reviewError||!reviewed)return response({error:"Cannot review follow-up"},409);
+   await db.from("case_events").insert({case_id:reminder.case_id,user_id:reminder.user_id,actor_id:user.id,
+     event_type:"custom_followup_reviewed",detail:"Administrator reviewed scheduled custom removal follow-up."});
+   return response({reminder:reviewed});
  }
  if(body.action==="update_custom_request"){
    const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
