@@ -1174,8 +1174,13 @@ async function initializeManagedCases(user) {
   const form=document.getElementById('managed-case-form');
   if(!form)return;
   const planButton=document.getElementById('managed-select-basic');
+  if(planButton){
+    planButton.disabled=!checkoutReady;
+    planButton.textContent=checkoutReady?'Select Basic':'Enrollment Coming Soon';
+  }
   const intake=document.getElementById('managed-intake');
   planButton?.addEventListener('click',()=>{
+    if(!checkoutReady)return;
     if(!profile?.first_name||!profile?.last_name||!profile.consent_to_search){
       if(feedback)feedback.textContent='Complete My Information before selecting a plan.';
       return;
