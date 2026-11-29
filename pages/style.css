@@ -838,3 +838,22 @@ body[data-page="scan-results"] .manual-listing-form button:hover:not(:disabled),
 .plan-compare-action .plan-compare-status{margin:.65rem 0 0;padding:0;text-align:center}
 .plan-selection-feedback{padding:.75rem .95rem;border-radius:.6rem;margin:1rem 0 0;background:#edf5ef;border:1px solid #cce2d0;color:#225b39;font-size:.86rem;font-weight:670}
 .plan-selection-feedback[hidden]{display:none!important}
+
+
+/* Persistent onboarding step shown after selecting a plan. */
+.enrollment-next-panel{margin:1.1rem 0 0;padding:1.15rem 1.3rem;border-radius:.85rem;border:1px solid #cbded1;background:#f7fbf8}
+.enrollment-next-panel[hidden]{display:none!important}
+.enrollment-next-top{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap}
+.enrollment-next-top h3{margin:0;font-size:1.05rem;color:#1c4330}
+.enrollment-selected-plan{font-size:.79rem;font-weight:760;color:#245e3d}
+.enrollment-next-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.55rem;margin:1rem 0}
+.enrollment-next-steps [role=listitem]{display:flex;gap:.4rem;align-items:center;border:1px solid #dce6de;background:#fff;border-radius:.5rem;padding:.55rem;color:#6e7f73;font-size:.78rem}
+.enrollment-next-steps [role=listitem] span{display:grid;place-items:center;flex:none;height:22px;width:22px;border-radius:50%;background:#edf2ee;color:#597063;font-size:.71rem;font-weight:750}
+.enrollment-next-steps [role=listitem].is-complete{border-color:#b7dec4;color:#185d36}
+.enrollment-next-steps [role=listitem].is-complete span{background:#dff2e5;color:#17683b}
+.enrollment-next-steps [role=listitem].is-complete span::after{content:'✓';position:absolute}
+.enrollment-next-steps [role=listitem].is-complete span{font-size:0;position:relative}
+.enrollment-next-panel #enrollment-next-status{margin:.7rem 0;color:#3f5b48;font-weight:670;font-size:.86rem}
+.enrollment-next-panel #enrollment-next-action{display:inline-flex;margin-top:.35rem}
+.enrollment-next-panel #enrollment-next-action[hidden]{display:none!important}
+@media(max-width:650px){.enrollment-next-steps{grid-template-columns:repeat(2,minmax(0,1fr))}.enrollment-next-panel{padding:1rem}}
