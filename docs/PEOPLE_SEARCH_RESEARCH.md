@@ -12,7 +12,7 @@ Research priority wave 1 = 14 existing-list overlaps; wave 2 = 15 additional pro
 
 Provider channel review data lives in `public.provider_optout_research` with admin-only access through the JWT-protected `case-admin` function. All 277 people-search entries have research rows. Proof sources, manual requirements and agent support can be recorded and edited in `admin.html`. The `ready_for_customer_coverage` flag is false for all rows; the admin route editor also forces that flag to false. The existing case site table and scan discovery allowlist were **not** expanded.
 
-## Initial 18 source investigations
+## First 18 source investigations
 
 | Provider | Channel research | Observed route | Main evidence |
 |---|---|---|---|
@@ -34,6 +34,24 @@ Provider channel review data lives in `public.provider_optout_research` with adm
 | TruePeopleSearch | Direct provider email previously directed requester to this portal | https://www.truepeoplesearch.com/removal | Provider reply preserved in project mail; portal URL |
 | USPhoneBook | Secondary lead, URL redirects to /removal per independent researchers | https://www.usphonebook.com/removal | https://databrokerfiles.com/usphonebook-opt-out |
 | Whitepages | Provider previously acknowledged a privacy email request, not a completed removal | https://www.whitepages.com/privacy/consumer-rights | Provider reply preserved in project mail; privacy portal URL |
+
+## Additional 11 source investigations (completes the two priority waves)
+
+| Provider | Research status | Observed route / limitation | Primary evidence |
+|---|---|---|---|
+| PeopleSearchUSA | Provider route documented, agent explicitly supported | [Removal form](https://www.peoplesearchusa.org/api/helper/optOutLight/search?type=removal) demands signed authorization PDF for agent, and confirmation email | [Official removal form](https://www.peoplesearchusa.org/api/helper/optOutLight/search?type=removal) |
+| PublicRecords.info | Provider route documented, case restrictions apply | Official [contact/privacy choices](https://www.publicrecords.info/contact-us) links dynamic record suppression portal; agent authorization may vary by state | [Official privacy notice](https://www.publicrecords.info/privacy-policy) |
+| IDStrong | Independent lead, classification pending | [Opt-out portal candidate](https://members.idstrong.com/opt-out); IDStrong mostly sells identity monitoring, not necessarily standalone public profile listings | [IDStrong privacy](https://www.idstrong.com/privacy/), [2026 third party](https://www.serus.ai/data-brokers/idstrong/) |
+| PeopleWin | Independent lead, partner mapping pending | [Spokeo opt-out](https://www.spokeo.com/optout) suggested for syndicated records; not verified as covering PeopleWin listings | [PeopleWin help](https://peoplewin.com/help), [independent guide](https://myprivacyagent.com/remove/peoplewin) |
+| PrivateEye | Conflicting instructions, manual research | May redirect searches to PeopleFinders rather than host its own opt-out | [2026 research](https://www.recordinglaw.com/us-laws/data-privacy-laws/data-broker-opt-out/smaller-data-broker-sites-opt-out/) |
+| Reunion | Stale linked route, manual research | [Reunion](https://www.reunion.com/) links its Do Not Sell control to MyLife's older /ccpa/index.pubview form, which may no longer work | [Official Reunion homepage](https://www.reunion.com/) |
+| SearchQuarry | Conflicting third-party routes | [Members optout candidate](https://members.searchquarry.com/opt-out); distinguish member account removal and public listing suppression | [2026 third-party guide](https://www.encovert.com/opt-out/searchquarry) |
+| 411.com | Whitepages-linked secondary route | [411 privacy](https://www.411.com/privacy) likely uses Whitepages suppression; confirm whether 411-specific listing IDs are included | [Guide](https://www.encovert.com/opt-out/411) |
+| FastBackgroundCheck | Indexed official opt-out form; client got HTTP 403 | [Opt-out](https://www.fastbackgroundcheck.com/optout) appears on official site and official privacy notice; manual completion and agent policy pending | [Official optout](https://www.fastbackgroundcheck.com/optout), [privacy notice](https://www.fastbackgroundcheck.com/privacy) |
+| PeopleSearchNow | Independent lead only | [Opt-out](https://www.peoplesearchnow.com/opt-out); direct route blocked in research session | [Guide](https://www.ghostvault.live/remove-from/peoplesearchnow) |
+| USA People Search | Historical agency reference; current URL to verify | [Manage](https://www.usa-people-search.com/manage/); form inaccessible during current research | [Pennsylvania victim-services guide](https://www.pa.gov/content/dam/copapwp-pagov/en/pccd/documents/victim-services/documents/2023-stop-conference/digital_exhaust_guide-law_enforcement_partners_version_2.0_final.pdf) |
+
+**Priority wave review:** 29 of 29 entries in waves 1 and 2 now have a recorded research finding; 248 wave-3 entries remain unresearched. These are preliminary source investigations, not 29 operational broker integrations or verified submissions. At initial review, 11 routes are documented in provider-published materials or provider correspondence, one is supported by a government record, and the remainder are third-party leads or require reconciliation. None were activated for customer coverage.
 
 The records above contain research evidence but **do not** certify that a submitted customer request will be accepted. Only Spy Dialer's observed official form explicitly had an authorized-agent option in this research session; for all other providers authorized-agent processing needs separate confirmation.
 
