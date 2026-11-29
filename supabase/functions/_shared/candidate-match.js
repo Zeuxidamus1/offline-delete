@@ -83,7 +83,7 @@ export function matchIndexedCandidate(result, profile, site) {
   const titleMatch = beginsWithIdentity(lead,first,last);
   // Also reject a title explicitly headed by another person's name even when
   // a search-index URL was built with the searched name.
-  const anotherPersonHeading=/^[A-Z][a-zA-Z'-]+\\s+[A-Z][a-zA-Z'-]+(?:['’]s|\\s*[-|,:]|\\s+(?:Public|Phone|Records|Address|Profile|Age)\\b)/.test(
+  const anotherPersonHeading=/^[A-Z][a-zA-Z'-]+\s+[A-Z][a-zA-Z'-]+(?:['’]s|\s*[-|,:]|\s+(?:Public|Phone|Records|Address|Profile|Age)\b)/.test(
     String(result.title||'').trim());
   if(anotherPersonHeading && !titleMatch) return null;
   // When a page expressly names its subject in the title, do not accept a different
