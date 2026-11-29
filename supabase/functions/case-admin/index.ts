@@ -13,7 +13,7 @@ Deno.serve(async req=>{
  const db=createClient(url,service,{auth:{persistSession:false}});
  const {data:admin,error:adminErr}=await db.from("case_administrators").select("user_id").eq("user_id",user.id).maybeSingle();
  if(adminErr||!admin)return response({error:"Administrator access required"},403);
- let body:{action?:string;task_id?:string;status?:string;note?:string;delivery_reference?:string;reminder_id?:string;custom_id?:string;submission_reference?:string;verification_reference?:string;custom_followup_id?:string;provider_row?:number;provider_review_status?:string};
+ let body:{action?:string;task_id?:string;status?:string;note?:string;delivery_reference?:string;reminder_id?:string;custom_id?:string;submission_reference?:string;verification_reference?:string;custom_followup_id?:string;provider_row?:number;provider_review_status?:string;channel_state?:string;method?:string;optout_candidate_url?:string;evidence_url?:string;evidence_basis?:string;agent_support?:string;customer_verification?:string;research_notes?:string};
  try{body=await req.json()}catch{return response({error:"Invalid request"},400)}
  if(body.action==="list_provider_research"){
    const {data,error}=await db.from("provider_research_catalog")
@@ -26,6 +26,61 @@ Deno.serve(async req=>{
    if(checkError)return response({error:"Could not load provider channel research"},500);
    const byRow=new Map((checks||[]).map(item=>[item.source_row,item]));
    return response({items:(data||[]).map(item=>({...item,channel:byRow.get(item.source_row)||null}))});
+ }
+ if(body.action==="save_provider_channel"){
+   const row=Number(body.provider_row);
+   const states=["unresearched","official_route_documented","government_reference","secondary_lead","manual_verification_needed","not_applicable"];
+   const methods=["unknown","web_form","privacy_portal","email","phone","mixed"];
+   const bases=["none","provider_page","government_page","independent_guide","provider_correspondence"];
+   const agents=["unknown","explicit","needs_customer_confirmation","not_supported"];
+   const state=String(body.channel_state||"");
+   const method=String(body.method||"unknown");
+   const basis=String(body.evidence_basis||"none");
+   const agent=String(body.agent_support||"unknown");
+   const optout=String(body.optout_candidate_url||"").trim();
+   const evidence=String(body.evidence_url||"").trim();
+   const requirements=String(body.customer_verification||"").trim();
+   const notes=String(body.research_notes||"").trim();
+   const validHttps=(value:string)=>{try{
+     const u=new URL(value);
+     return u.protocol==="https:"&&!u.username&&!u.password&&!u.hash&&value.length<=1500;
+   }catch{return false}};
+   if(!Number.isInteger(row)||row<1||row>10000||!states.includes(state)||
+      !methods.includes(method)||!bases.includes(basis)||!agents.includes(agent)||
+      requirements.length>700||notes.length>2000||optout.length>1500||evidence.length>1500||
+      (optout!==""&&!validHttps(optout))||(evidence!==""&&!validHttps(evidence)))
+     return response({error:"Invalid removal channel research"},400);
+   const {data:provider}=await db.from("provider_research_catalog")
+     .select("source_row,canonical_hostname").eq("source_row",row).maybeSingle();
+   if(!provider)return response({error:"Provider not found"},404);
+   if(state==="official_route_documented"){
+     if(!["provider_page","provider_correspondence"].includes(basis)||
+         !optout||!evidence||method==="unknown"||notes.length<30)
+       return response({error:"Document a provider-published or provider-confirmed removal route and evidence"},400);
+     if(basis==="provider_page"){
+       const host=new URL(evidence).hostname.toLowerCase().replace(/^www\\./,"");
+       if(host!==provider.canonical_hostname&&!host.endsWith("."+provider.canonical_hostname))
+         return response({error:"Provider evidence URL must belong to the provider domain"},400);
+     }
+   }else if(state==="government_reference"){
+     if(!evidence||basis!=="government_page"||
+       !new URL(evidence).hostname.toLowerCase().endsWith(".gov"))
+       return response({error:"A government published source is required"},400);
+   }else if(state==="secondary_lead"&&(!evidence||basis!=="independent_guide")){
+     return response({error:"An independent source URL is required"},400);
+   }
+   const payload={
+     source_row:row,channel_state:state,method,optout_candidate_url:optout||null,
+     evidence_url:evidence||null,evidence_basis:basis,agent_support:agent,
+     customer_verification:requirements||null,research_notes:notes||null,
+     researched_at:state==="unresearched"?null:new Date().toISOString(),
+     ready_for_customer_coverage:false,updated_by:user.id,updated_at:new Date().toISOString()
+   };
+   const {data:saved,error}=await db.from("provider_optout_research")
+     .upsert(payload,{onConflict:"source_row"})
+     .select("source_row,channel_state,method,optout_candidate_url,evidence_url,evidence_basis,agent_support,customer_verification,research_notes,researched_at,ready_for_customer_coverage").single();
+   if(error||!saved)return response({error:"Could not save removal channel evidence"},500);
+   return response({channel:saved});
  }
  if(body.action==="review_provider_research"){
    const statuses=["pending_review","website_verified","removal_channel_verified","inaccessible","not_applicable"];
