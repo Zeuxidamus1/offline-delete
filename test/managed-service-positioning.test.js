@@ -90,6 +90,16 @@ test('side-by-side Basic and Plus comparison displays all inclusions and exclusi
  assert.ok(managed.includes('>Select Basic</button>'));
  assert.ok(managed.includes('>Select Plus</button>'));
  assert.ok(managed.includes('id="plan-selection-feedback"'));
+ for (const id of ['enrollment-next','enrollment-selected-plan','enrollment-next-status',
+  'enrollment-next-action','enrollment-stage-plan','enrollment-stage-profile',
+  'enrollment-stage-payment','enrollment-stage-authorization']) {
+  assert.ok(managed.includes('id="'+id+'"'),id);
+ }
+ assert.ok(js.includes("updateOnboarding(code)"));
+ assert.ok(js.includes("window.location.assign('./profile.html?onboarding=1')"));
+ assert.ok(js.includes("Subscription enrollment is not open yet."));
+ assert.ok(js.includes("Payment unavailable. Enrollment is not open yet."));
+ assert.ok(js.includes("hasAuthorizedCase"));
  assert.ok(managed.includes('aria-pressed="false"'));
  assert.equal((managed.match(/class="plan-feature plan-feature-included"/g)||[]).length,11);
  assert.equal((managed.match(/class="plan-feature plan-feature-excluded"/g)||[]).length,5);
@@ -115,6 +125,9 @@ test('side-by-side Basic and Plus comparison displays all inclusions and exclusi
  assert.ok(js.includes("function formatCustomerNumber(value)"));
  assert.ok(js.includes("'PD-C-'+digits"));
  assert.ok(js.includes("formatCustomerNumber(profile?.customer_number)"));
+ assert.ok(js.includes("const onboardingReturn=new URLSearchParams"));
+ assert.ok(js.includes("returnToOnboarding()"));
+ assert.ok(js.includes("if(onboardingReturn&&payload.consent_to_search)"));
  assert.ok(js.includes(".from('customer_plan_selections')"));
  assert.ok(js.includes(".upsert({user_id:user.id,plan_code:code"));
  assert.ok(js.includes("savePlanSelection('basic_monthly')"));
@@ -137,7 +150,9 @@ test('dashboard renders verified progress, account summary, and real cases only'
  assert.ok(!dash.includes('dashboard-account-status'));
  assert.ok(dash.includes('<div class="customer-dashboard-header">'));
  assert.ok(!dash.includes('<header class="customer-dashboard-header">'));
- assert.ok(js.includes("const nextAction=!complete"));
+ assert.ok(js.includes("const nextAction=needsAction&&activeCase"));
+ assert.ok(js.includes("!savedSelection?"));
+ assert.ok(js.includes("'./profile.html?onboarding=1'"));
  assert.ok(js.includes("const activeMembership=memberships.find"));
  assert.ok(js.includes("activeAuthorization"));
  assert.ok(js.includes("casePanel.hidden=!paid.length"));
