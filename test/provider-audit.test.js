@@ -24,6 +24,9 @@ test('server enforces admin auth and direct evidence for accepted email routes',
  assert.ok(api.includes('An accepted email route requires direct provider evidence'));
  assert.ok(api.includes('A provider email rejection must have direct provider evidence'));
  assert.ok(api.includes('managed_22'));
+ assert.ok(api.includes('names.has(item.site_slug)'));
+ assert.ok(api.includes('order.get(item.site_slug)??null'));
+ assert.ok(!api.includes('.filter(item=>order.has(item.site_slug))'));
  const block=api.slice(api.indexOf('if(body.action==="save_submission_audit")'),
    api.indexOf('if(body.action==="list_provider_research")'));
  assert.ok(block.includes('email_submission_status'));
