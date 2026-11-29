@@ -13,3 +13,9 @@ It opens a visible browser on an allowlisted HTTPS provider page and **does not 
 5. Check removal separately after the provider processes the request. Never claim removal because an HTML button was clicked.
 
 This utility intentionally lacks customer data access, API credentials, external AI calls, headless scraping and autonomous submission.
+
+## First supervised Whitepages session
+
+After installing Playwright dependencies, run `npm run whitepages` inside `automation`. The operator is prompted to paste a real listing URL (not supplied as a shell argument) and type `PREPARE` after verifying customer identity and permission. This opens the current official suppression page and fills a uniquely identified public profile URL input if possible, then stops. No final request is submitted, and any phone verification or other human step must be completed manually.
+
+This workflow has **not** been validated against the current live Whitepages form in an end-to-end browser session, so it may return `needs_operator`. That is intentional fail-closed behavior, not a completed removal.
