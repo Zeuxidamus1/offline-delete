@@ -1,0 +1,125 @@
+import {createClient} from "npm:@supabase/supabase-js@2.119.2";
+const respond=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function constantTimeEqual(a:string,b:string){
+ if(a.length!==b.length)return false;
+ let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);
+ return diff===0;
+}
+async function verify(raw:string,header:string,secret:string){
+ const fields=header.split(",").map(x=>x.trim().split("="));
+ const t=fields.find(x=>x[0]==="t")?.[1];
+ const signatures=fields.filter(x=>x[0]==="v1").map(x=>x[1]);
+ if(!t||!signatures.length||!Number.isSafeInteger(Number(t))||
+    Math.abs(Date.now()/1000-Number(t))>300)return false;
+ const text=new TextEncoder();
+ const key=await crypto.subtle.importKey("raw",text.encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+ const bytes=new Uint8Array(await crypto.subtle.sign("HMAC",key,text.encode(t+"."+raw)));
+ const digest=[...bytes].map(x=>x.toString(16).padStart(2,"0")).join("");
+ return signatures.some(s=>constantTimeEqual(s,digest));
+}
+async function stripeGet(path:string,secret:string){
+ const response=await fetch("https://api.stripe.com/v1/"+path,{headers:{Authorization:"Bearer "+secret}});
+ if(!response.ok)throw new Error("Stripe lookup failed");
+ return response.json();
+}
+Deno.serve(async request=>{
+ if(request.method!=="POST")return respond({error:"Method not allowed"},405);
+ const signing=Deno.env.get("STRIPE_SUBSCRIPTION_WEBHOOK_SECRET");
+ const secret=Deno.env.get("STRIPE_SECRET_KEY");
+ const url=Deno.env.get("SUPABASE_URL"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+ const basic=Deno.env.get("STRIPE_BASIC_MONTHLY_PRICE_ID");
+ const plus=Deno.env.get("STRIPE_PLUS_MONTHLY_PRICE_ID");
+ if(!signing||!secret||!url||!service||!basic||!plus)
+  return respond({error:"Subscription webhook not configured"},503);
+ const raw=await request.text();
+ if(raw.length>200000)return respond({error:"Payload too large"},413);
+ if(!await verify(raw,request.headers.get("stripe-signature")||"",signing))
+  return respond({error:"Invalid Stripe signature"},400);
+ let event:any;try{event=JSON.parse(raw)}catch{return respond({error:"Invalid event"},400)}
+ if(typeof event?.id!=="string"||!event.id.startsWith("evt_"))return respond({error:"Invalid event ID"},400);
+ const supported=["checkout.session.completed","invoice.paid","invoice.payment_failed",
+  "customer.subscription.created","customer.subscription.updated","customer.subscription.deleted"];
+ if(!supported.includes(event.type))return respond({received:true,ignored:true});
+ const db=createClient(url,service,{auth:{persistSession:false}});
+ const {data:done,error:doneError}=await db.from("subscription_billing_events")
+   .select("stripe_event_id").eq("stripe_event_id",event.id).maybeSingle();
+ if(doneError)return respond({error:"Unable to check event history"},503);
+ if(done)return respond({received:true,duplicate:true});
+ let subscriptionId:string|null=null;
+ let checkoutSession:string|null=null;
+ const object=event.data?.object||{};
+ if(event.type==="checkout.session.completed"){
+  if(object.object!=="checkout.session"||object.mode!=="subscription"||typeof object.subscription!=="string")
+   return respond({received:true,ignored:true});
+  subscriptionId=object.subscription;checkoutSession=object.id;
+ }else if(event.type.startsWith("customer.subscription.")){
+  if(object.object!=="subscription")return respond({received:true,ignored:true});
+  subscriptionId=object.id;
+ }else{
+  if(object.object!=="invoice")return respond({received:true,ignored:true});
+  subscriptionId=typeof object.subscription==="string"?object.subscription:
+   (typeof object.parent?.subscription_details?.subscription==="string"?
+     object.parent.subscription_details.subscription:null);
+ }
+ if(!subscriptionId||!/^sub_[A-Za-z0-9]+$/.test(subscriptionId))
+  return respond({received:true,ignored:true});
+ try{
+  // Always retrieve the latest state. Webhook events may arrive out of order.
+  const sub:any=await stripeGet("subscriptions/"+encodeURIComponent(subscriptionId)+"?expand%5B%5D=latest_invoice",secret);
+  const userId=String(sub.metadata?.user_id||"");
+  if(!uuid.test(userId))return respond({received:true,ignored:true});
+  const items=sub.items?.data||[];
+  if(items.length!==1||items[0].quantity!==1)return respond({error:"Unsupported subscription items"},409);
+  const priceId=items[0]?.price?.id;
+  const plan=priceId===basic?"basic_monthly":priceId===plus?"plus_monthly":null;
+  if(!plan||sub.metadata?.plan_code!==plan)return respond({error:"Subscription plan mismatch"},409);
+  const {data:existing,error:existingError}=await db.from("customer_memberships")
+    .select("id,user_id,stripe_customer_id,stripe_subscription_id,stripe_checkout_session_id")
+    .eq("stripe_subscription_id",subscriptionId).maybeSingle();
+  if(existingError)return respond({error:"Membership lookup failed"},503);
+  if(existing&&existing.user_id!==userId)return respond({error:"Membership ownership mismatch"},409);
+  const {data:attempt,error:attemptError}=await db.from("subscription_checkout_attempts")
+    .select("plan_code,stripe_session_id,stripe_customer_id").eq("user_id",userId).maybeSingle();
+  if(attemptError)return respond({error:"Session lookup failed"},503);
+  if(!existing){
+   if(!attempt||attempt.plan_code!==plan)return respond({error:"Checkout not linked to account"},409);
+   const session:any=await stripeGet("checkout/sessions/"+encodeURIComponent(attempt.stripe_session_id),secret);
+   if(session.subscription!==subscriptionId||session.client_reference_id!==userId||
+      session.metadata?.plan_code!==plan||session.metadata?.user_id!==userId||
+      session.mode!=="subscription"||session.status!=="complete")
+     return respond({error:"Checkout verification pending"},503);
+   checkoutSession=session.id;
+  }
+  if(existing?.stripe_customer_id&&existing.stripe_customer_id!==sub.customer)
+   return respond({error:"Stripe customer mismatch"},409);
+  const invoice:any=sub.latest_invoice;
+  const paidInvoice=invoice&&typeof invoice==="object"&&invoice.status==="paid"&&invoice.paid===true;
+  let status=String(sub.status);
+  if(!["incomplete","trialing","active","past_due","unpaid","canceled"].includes(status))
+   status="incomplete";
+  // Never grant access for trials, unpaid invoices, or unverified payment.
+  if((status==="active"||status==="trialing")&&!paidInvoice)status="incomplete";
+  if(status==="trialing")status="incomplete"; // No free trial is offered.
+  const periodEnd=Number(sub.current_period_end||items[0]?.current_period_end);
+  const expiry=Number.isFinite(periodEnd)&&periodEnd>0?new Date(periodEnd*1000).toISOString():null;
+  const fields={
+   user_id:userId,plan_code:plan,status,stripe_customer_id:String(sub.customer),
+   stripe_subscription_id:subscriptionId,
+   stripe_checkout_session_id:checkoutSession||existing?.stripe_checkout_session_id||attempt?.stripe_session_id,
+   current_period_end:expiry,cancel_at_period_end:Boolean(sub.cancel_at_period_end),
+   canceled_at:sub.canceled_at?new Date(sub.canceled_at*1000).toISOString():null,
+   updated_at:new Date().toISOString()
+  };
+  const {error:membershipError}=await db.from("customer_memberships")
+    .upsert(fields,{onConflict:"stripe_subscription_id"});
+  if(membershipError)return respond({error:"Could not reconcile membership"},503);
+  const {error:receiptError}=await db.from("subscription_billing_events")
+    .insert({stripe_event_id:event.id,event_type:event.type,subscription_id:subscriptionId});
+  if(receiptError){
+   if(receiptError.code==="23505")return respond({received:true,duplicate:true});
+   return respond({error:"Could not record billing event"},503);
+  }
+  return respond({received:true});
+ }catch{return respond({error:"Billing reconciliation temporarily unavailable"},503);}
+});
