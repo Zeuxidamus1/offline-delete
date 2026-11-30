@@ -97,6 +97,27 @@ test('worker can fill fictional label without clicking or submitting',async()=>{
  assert.equal(result.removed,false);
  assert.equal(result.status,'prepared_not_submitted');
 });
+test('browser launch failure is reported as needs_operator, never a submission',async()=>{
+ let completed=null;
+ const client={
+  claim:async()=>({job_id:id,lease_key:'b'.repeat(64),
+    expires_at:new Date(Date.now()+60000).toISOString(),
+    final_submission_authorized:false,
+    verify_customer_identity_automatically:false,
+    form:{hostname:host,formUrl:'https://'+host+'/optout',labels:{listing_url:'Listing URL'}},
+    values:{listing_url:'https://'+host+'/listing/fictional-person'}}),
+  complete:async(_job,_lease,status,reason)=>{
+   completed={status,reason};return {submitted:false,removed:false};
+  }
+ };
+ const result=await runBrowserPreparation({
+  jobId:id,client,chromium:{launch:async()=>{throw Error('browser unavailable')}},
+  fixtureHtml:FICTIONAL_FORM
+ });
+ assert.deepEqual(completed,{status:'needs_operator',reason:'browser_error'});
+ assert.equal(result.submitted,false);
+ assert.equal(result.removed,false);
+});
 test('worker blocks malicious package and cannot navigate',async()=>{
  let launched=false;
  const chromium={launch:async()=>{launched=true;}};
