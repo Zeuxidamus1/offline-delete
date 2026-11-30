@@ -1,4 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2.119.2";
+import {safeProviderSourceUrl,reviewedRuleAllowsCustomerMethod,customerReadinessTransitionAllowed} from "../_shared/customer-verification-policy.js";
 
 // PrivacyDucks Phase 3A. Admin-reviewed rules and customer availability only.
 // This function NEVER starts a provider challenge, requests or forwards an OTP,
@@ -24,15 +25,6 @@ const policies={
  session_handoff:["unknown","permitted","prohibited"]
 };
 const exact=(value:unknown,options:string[])=>typeof value==="string"&&options.includes(value);
-const isHttpsOnDomain=(value:unknown,domain:string)=>{
- if(typeof value!=="string"||value.length>500)return false;
- try{
-  const url=new URL(value);
-  const host=url.hostname.toLowerCase(),d=domain.toLowerCase();
-  return url.protocol==="https:"&&!url.username&&!url.password&&!url.hash&&
-   (host===d||host.endsWith("."+d));
- }catch{return false;}
-};
 const cleanMethods=(input:unknown)=>{
  if(!Array.isArray(input)||input.length>7||input.some(x=>!exact(x,methods)))
   return null;
@@ -95,7 +87,7 @@ Deno.serve(async req=>{
   if(member.error||authorization.error||!member.data||!authorization.data)return null;
   const m=member.data,a=authorization.data,c=caseR.data,t=task.data,f=finding.data,s=site.data,p=profile.data;
   let listingOK=false;
-  try{listingOK=isHttpsOnDomain(f.listing_url,s.domain);}catch{}
+  try{listingOK=safeProviderSourceUrl(f.listing_url,s.domain);}catch{}
   const eligible=job.task_id===t.id&&job.case_id===t.case_id&&job.user_id===t.user_id&&
    job.finding_id===f.id&&job.site_slug===t.site_slug&&job.site_slug===s.slug&&
    t.case_id===c.id&&t.user_id===c.user_id&&
@@ -172,7 +164,7 @@ Deno.serve(async req=>{
     return respond({error:"Rule has changed. Refresh and retry."},409);
    const reviewed=body.rule_status==="reviewed";
    if(reviewed&&(!body.reviewed_official_source||cleanMethods(body.methods)?.length===0||
-      !isHttpsOnDomain(body.reference_url,site.domain)))
+      !safeProviderSourceUrl(body.reference_url,site.domain)))
     return respond({error:"Review the official provider source and select at least one method"},400);
    const values={
     rule_status:body.rule_status,methods:cleanMethods(body.methods),
@@ -216,8 +208,7 @@ Deno.serve(async req=>{
    if(!context)return respond({error:"No eligible paid and authorized customer case"},403);
    const {data:rule,error:re}=await db.from("provider_verification_rules")
     .select("rule_status,methods").eq("site_slug",context.job.site_slug).maybeSingle();
-   if(re||!rule||rule.rule_status!=="reviewed"||
-      !rule.methods.includes(body.verification_method))
+   if(re||!reviewedRuleAllowsCustomerMethod(rule,body.verification_method))
     return respond({error:"Current provider verification rules have not been approved"},403);
    const {data:created,error:ce}=await db.from("customer_verification_actions")
     .insert({job_id:context.job.id,user_id:context.job.user_id,
@@ -270,10 +261,7 @@ Deno.serve(async req=>{
    if(context.record.version!==body.expected_version)
     return respond({error:"This request changed. Refresh and retry."},409);
    const next=action==="customer_ready"?"ready_for_operator":"postponed";
-   if(!(["awaiting_customer","postponed"].includes(context.record.state)&&
-     next==="ready_for_operator")&&
-     !(["awaiting_customer","ready_for_operator"].includes(context.record.state)&&
-     next==="postponed"))
+   if(!customerReadinessTransitionAllowed(context.record.state,action))
     return respond({error:"This verification request cannot be changed"},409);
    return updateState(context.record,next);
   }
