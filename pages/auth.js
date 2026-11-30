@@ -1881,7 +1881,10 @@ function initializeAdminGmailVerification() {
    if(!rows.length){
     hint(linked,'No provider verification messages are linked to customer cases.');
    }
+   let expiring=0,expired=0;
    for(const item of rows){
+    if(item.deadline_state==='expiring_soon')expiring++;
+    if(item.deadline_state==='expired')expired++;
     const card=document.createElement('div');
     card.className='admin-task-entry';
     const title=document.createElement('strong');
@@ -1891,6 +1894,18 @@ function initializeAdminGmailVerification() {
     detail.textContent=(stateNames[item.state]||'Review required')+
      ' · received '+new Date(item.received_at).toLocaleDateString();
     card.append(title,detail);
+    if(item.expires_at){
+     const deadline=document.createElement('p');
+     deadline.className='app-hint';
+     const label=item.deadline_state==='expired'?'Estimated link expired':
+      item.deadline_state==='expiring_soon'?'Urgent: verification window closing':
+      item.deadline_state==='manually_reviewed'?'Operator review recorded':
+      item.deadline_state==='blocked'?'Blocked from processing':
+      'Estimated verification deadline';
+     deadline.textContent=label+' · '+new Date(item.expires_at).toLocaleString()+
+      '. Deadline calculated from Gmail receipt time, not confirmed provider issuance.';
+     card.append(deadline);
+    }
     const input=document.createElement('select');
     input.setAttribute('aria-label','Verification review status');
     for(const [value,name] of stateOptions){
@@ -1914,6 +1929,8 @@ function initializeAdminGmailVerification() {
     fields.style.cssText='display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem';
     fields.append(input,save);card.append(fields);linked.append(card);
    }
+   if(expiring||expired)feedback.textContent+=' · '+expiring+
+    ' expiring soon; '+expired+' past estimated deadline.';
   }catch{
    linked.replaceChildren();
    hint(linked,'Verification review status is unavailable.');
@@ -1930,6 +1947,7 @@ function initializeAdminGmailVerification() {
   heading.textContent='Possible provider messages';candidates.append(heading);
   hint(candidates,'These are only metadata candidates. Check the original email in the support Gmail account before linking it to the exact authorized customer case.');
   for(const item of rows){
+   const isExpired=item.deadline_state==='expired'||item.deadline_state==='unknown';
    const card=document.createElement('div');
    card.className='admin-task-entry';
    const title=document.createElement('strong');
@@ -1937,6 +1955,22 @@ function initializeAdminGmailVerification() {
    const received=document.createElement('small');
    received.textContent='Received '+new Date(item.received_at).toLocaleString();
    card.append(title,received);
+   const deadline=document.createElement('p');
+   deadline.className='app-hint';
+   deadline.textContent=isExpired?
+    'Estimated verification window expired. Request a fresh email from the provider before linking.':
+    (item.deadline_state==='expiring_soon'?'Urgent: less than three hours remain. ':
+     'Estimated link deadline: ')+new Date(item.expires_at).toLocaleString()+
+     '. Calculated from Gmail receipt time.';
+   card.append(deadline);
+   if(isExpired){candidates.append(card);continue;}
+   if(item.suggestion?.requires_manual_confirmation){
+    const clue=document.createElement('p');
+    clue.className='app-hint';
+    clue.textContent='Possible case '+item.suggestion.case_number+
+     ' based on an untrusted email subject reference. This is not verified identity or authorization.';
+    card.append(clue);
+   }
    const select=document.createElement('select');
    select.setAttribute('aria-label','Select authorized customer case');
    const blank=document.createElement('option');
@@ -1948,6 +1982,11 @@ function initializeAdminGmailVerification() {
     option.textContent=(job.case_number||'Subscription case')+
      ' · '+job.status.replaceAll('_',' ');
     select.append(option);
+   }
+   if(item.suggestion&&availableJobs.some(job=>
+      job.id===item.suggestion.job_id&&
+      job.case_number===item.suggestion.case_number)){
+    select.value=item.suggestion.job_id;
    }
    const confirmation=document.createElement('label');
    confirmation.style.cssText='display:flex;align-items:start;gap:.4rem;margin:.6rem 0';
