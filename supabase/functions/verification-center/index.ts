@@ -163,7 +163,7 @@ Deno.serve(async req=>{
    if(prior.version!==body.expected_version)
     return respond({error:"Rule has changed. Refresh and retry."},409);
    const reviewed=body.rule_status==="reviewed";
-   if(reviewed&&(!body.reviewed_official_source||cleanMethods(body.methods)?.length===0||
+   if(reviewed&&(body.reviewed_official_source!==true||cleanMethods(body.methods)?.length===0||
       !safeProviderSourceUrl(body.reference_url,site.domain)))
     return respond({error:"Review the official provider source and select at least one method"},400);
    const values={
