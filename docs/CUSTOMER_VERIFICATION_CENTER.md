@@ -37,3 +37,13 @@ Date: 2026-11-29. Scope: no subscription charges, no real opt-out submissions, n
 4. End-to-end testing on fictional fixtures first; human-assisted authorized pilot only afterward.
 
 To test locally: `npm test`, `node --check pages/auth.js`, `node build-pages.mjs` with preview-safe build environment variables.
+
+## Phase 3B (2026-11-29): deadline and dashboard follow-up tracking
+
+Research table: [Provider verification evidence](./PROVIDER_VERIFICATION_RESEARCH_2026_11_29.md).
+
+Customer “Save for Later” now records a dashboard check-in target, normally 24 hours later, and earlier when a real recorded provider challenge has a sooner expiration. Admins can see when the check-in becomes due after refreshing the dashboard. **No email, SMS or push notification is sent or scheduled**, and no background cron worker is installed.
+
+Only a human administrator, after actually seeing a provider-issued challenge and after the provider verification rule has been reviewed, may record its issue timestamp. The backend checks the currently eligible signed paid case, verifies the expected version, stores only issue and estimated deadline timestamps, and blocks a challenge that is expired or of unknown lifespan. The resulting status is approximate and not a provider confirmation. If the window has expired, customer readiness controls fail closed and the operator must evaluate a new permitted attempt.
+
+No live provider access, payments, mail changes or customer records were altered during installation. These features were tested with fictional fixtures and an empty production queue.
