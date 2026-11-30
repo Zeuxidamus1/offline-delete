@@ -5,7 +5,8 @@ function assertEndpoint(url){
  let u;
  try{u=new URL(url);}catch{throw Error('invalid_worker_endpoint');}
  if(u.protocol!=='https:'||u.username||u.password||u.hash||u.search||
-    u.port||!u.hostname.endsWith('.supabase.co')||
+    u.port||!u.hostname.toLowerCase().startsWith('plapeurvvjezzdeoyxmu.supabase.co')||
+    u.hostname.toLowerCase()!=='plapeurvvjezzdeoyxmu.supabase.co'||
     !/^\/functions\/v1\/browser-removal-worker\/?$/.test(u.pathname))
   throw Error('invalid_worker_endpoint');
  return u.href;
