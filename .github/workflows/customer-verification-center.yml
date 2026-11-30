@@ -4,6 +4,9 @@ on:
     paths:
       - 'supabase/functions/verification-center/**'
       - 'supabase/functions/_shared/customer-verification-policy.js'
+      - 'supabase/functions/_shared/verification-reminder-policy.js'
+      - 'test/verification-deadline-reminders.test.js'
+      - 'supabase/migrations/*verification_deadline*.sql'
       - 'supabase/migrations/*provider_verification_rules*.sql'
       - 'test/customer-verification-center.test.js'
       - 'pages/auth.js'

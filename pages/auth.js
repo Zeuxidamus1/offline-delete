@@ -1307,19 +1307,34 @@ function initializeCustomerVerificationCenter() {
     card.append(title,meta,note);
     if(item.provider_deadline_at){
      const deadline=document.createElement('p');deadline.className='app-hint';
-     deadline.textContent='Provider deadline: '+new Date(item.provider_deadline_at).toLocaleString()+
-      '. A missed deadline may require a new verification attempt.';
+     const status=item.provider_status==='expired'?'Estimated provider window has expired.':
+      item.provider_status==='urgent'?'Urgent: less than an hour remains.':
+      item.provider_status==='expiring_soon'?'Provider deadline approaching.':
+      'Provider verification has a recorded estimated deadline.';
+     deadline.textContent=status+' '+new Date(item.provider_deadline_at).toLocaleString()+
+      '. This does not prove the provider will accept a code or link.';
      card.append(deadline);
     }
-    if(['awaiting_customer','postponed'].includes(item.state)){
+    if(item.dashboard_followup_at){
+     const followup=document.createElement('p');followup.className='app-hint';
+     followup.textContent=(item.dashboard_followup_due?'Dashboard check-in due: ':'Next dashboard check-in: ')+
+      new Date(item.dashboard_followup_at).toLocaleString()+
+      '. This is shown here and to the administrator. No email or text reminder is sent.';
+     card.append(followup);
+    }
+    if(item.provider_status==='expired'){
+     const note=document.createElement('p');note.className='app-hint';
+     note.textContent='Do not reuse an expired challenge. Request a new provider attempt through support when permitted.';
+     card.append(note);
+    }else if(['awaiting_customer','postponed'].includes(item.state)){
      const ready=document.createElement('button');ready.type='button';
      ready.className='listing-secondary';ready.textContent="I'm Ready";
      const later=document.createElement('button');later.type='button';
-     later.className='listing-secondary';later.textContent='Remind Me Later';
+     later.className='listing-secondary';later.textContent='Save for Later';
      const buttons=document.createElement('div');buttons.className='billing-actions';
      buttons.style.cssText='display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem';
      buttons.append(ready);
-     if(item.state==='awaiting_customer')buttons.append(later);
+     if(item.state==='awaiting_customer'&&!['urgent','expiring_soon'].includes(item.provider_status))buttons.append(later);
      const send=async action=>{
       if(busy)return;
       busy=true;ready.disabled=true;later.disabled=true;
@@ -1328,7 +1343,7 @@ function initializeCustomerVerificationCenter() {
        await call({action,action_id:item.id,expected_version:item.version});
        feedback.textContent=action==='customer_ready'
         ?'Availability recorded. A human administrator must coordinate the next step. No code was requested.'
-        :'Saved for later. Automatic reminders are not active; return here when available.';
+        :'Saved for a dashboard-only check-in. Automatic reminders are not active; no email or SMS was sent.';
       }catch(error){
        feedback.textContent=error?.message||'Could not save your preference.';
       }finally{busy=false;await load();}
@@ -1338,7 +1353,7 @@ function initializeCustomerVerificationCenter() {
      card.append(buttons);
     }else if(item.state==='ready_for_operator'){
      const waiting=document.createElement('p');waiting.className='app-hint';
-     waiting.textContent='Your availability is recorded. Wait for official provider instructions. No verification has started yet.';
+     waiting.textContent='Your availability is recorded. Wait for official provider instructions. This does not confirm that any challenge was initiated.';
      card.append(waiting);
     }
     root.append(card);
@@ -2843,6 +2858,59 @@ function initializeAdminVerificationCenter(){
    meta.textContent='Status: '+item.state.replaceAll('_',' ')+
     ' · This does not confirm provider submission.';
    card.append(heading,meta);
+   if(item.dashboard_followup_at){
+    const due=document.createElement('p');due.className='app-hint';
+    due.textContent=(item.dashboard_followup_due?'Dashboard follow-up DUE: ':'Dashboard check-in planned for ')+
+      new Date(item.dashboard_followup_at).toLocaleString()+
+      '. No notification has been delivered.';
+    card.append(due);
+   }
+   if(item.provider_deadline_at){
+    const deadline=document.createElement('p');deadline.className='app-hint';
+    deadline.textContent=(item.provider_status==='expired'?'Estimated provider challenge EXPIRED':
+     item.provider_status==='urgent'?'URGENT provider challenge deadline':
+     item.provider_status==='expiring_soon'?'Provider deadline approaching':
+     'Provider challenge estimated deadline')+' · '+
+     new Date(item.provider_deadline_at).toLocaleString();
+    card.append(deadline);
+   }
+   const reviewed=rules.find(r=>r.site_slug===item.site_slug&&
+    r.rule_status==='reviewed'&&Number.isInteger(r.deadline_minutes));
+   if(reviewed&&!item.provider_deadline_at&&
+      !['expired','closed'].includes(item.state)){
+    const timing=document.createElement('div');timing.className='billing-actions';
+    timing.style.cssText='display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.5rem 0';
+    const stamp=document.createElement('input');stamp.type='datetime-local';
+    stamp.setAttribute('aria-label','Actual provider challenge issue date and time');
+    const att=document.createElement('input');att.type='checkbox';
+    const confirmation=document.createElement('label');
+    confirmation.style.cssText='display:flex;gap:.35rem;align-items:start';
+    const label=document.createElement('span');
+    label.textContent='I personally checked that a genuine provider challenge was issued at this time.';
+    confirmation.append(att,label);
+    const record=document.createElement('button');record.type='button';
+    record.className='listing-secondary';record.textContent='Record Actual Challenge Time';
+    const send=async()=>{
+     if(loading||!att.checked||!stamp.value)return;
+     const issued=new Date(stamp.value);
+     if(Number.isNaN(issued.getTime()))return;
+     loading=true;record.disabled=true;
+     try{
+      await call({action:'admin_record_challenge',action_id:item.id,
+       expected_version:item.version,issued_at:issued.toISOString(),
+       confirmed_actual_provider_challenge:att.checked});
+      assignFeedback.textContent='Actual challenge timing recorded for internal deadline tracking. No provider contacted.';
+     }catch(error){
+      assignFeedback.textContent=error?.message||'Cannot record challenge time.';
+     }finally{loading=false;await loadJobs();}
+    };
+    record.addEventListener('click',send);
+    timing.append(stamp,confirmation,record);card.append(timing);
+    const hint=document.createElement('p');hint.className='app-hint';
+    hint.textContent='Reviewed provider rule: '+reviewed.deadline_minutes+
+      ' minutes. Record timing ONLY after real issuance. No emails or codes are stored.';
+    card.append(hint);
+   }
    if(!['closed','expired'].includes(item.state)){
     const controls=document.createElement('div');controls.className='billing-actions';
     controls.style.cssText='display:flex;flex-wrap:wrap;gap:.5rem';

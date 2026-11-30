@@ -1,5 +1,6 @@
 import {createClient} from "npm:@supabase/supabase-js@2.119.2";
 import {safeProviderSourceUrl,reviewedRuleAllowsCustomerMethod,customerReadinessTransitionAllowed} from "../_shared/customer-verification-policy.js";
+import {challengeTiming,verifiedChallengeWindow,nextDashboardFollowup} from "../_shared/verification-reminder-policy.js";
 
 // PrivacyDucks Phase 3A. Admin-reviewed rules and customer availability only.
 // This function NEVER starts a provider challenge, requests or forwards an OTP,
@@ -51,7 +52,7 @@ Deno.serve(async req=>{
   if(!body||typeof body!=="object"||Array.isArray(body))throw Error("invalid");
  }catch{return respond({error:"Invalid request"},400);}
  const action=body.action;
- const adminActions=new Set(["admin_rules","admin_rule_save","admin_assign","admin_actions","admin_close"]);
+ const adminActions=new Set(["admin_rules","admin_rule_save","admin_assign","admin_actions","admin_close","admin_record_challenge"]);
  const adminOnly=adminActions.has(action);
  if(adminOnly){
   const {data:role,error}=await db.from("case_administrators")
@@ -109,7 +110,7 @@ Deno.serve(async req=>{
  async function actionContext(id:string){
   if(!validId(id))return null;
   const {data:record,error}=await db.from("customer_verification_actions")
-   .select("id,job_id,user_id,site_slug,verification_method,state,version,requested_at,ready_at,provider_deadline_at")
+   .select("id,job_id,user_id,site_slug,verification_method,state,version,requested_at,ready_at,provider_challenge_started_at,provider_deadline_at,dashboard_followup_at")
    .eq("id",id).maybeSingle();
   if(error||!record)return null;
   if(record.user_id!==user.id&&!adminOnly)return null;
@@ -122,15 +123,23 @@ Deno.serve(async req=>{
   const updates:any={
    state,version:record.version+1,last_actor_id:user.id,updated_at:at
   };
-  if(state==="ready_for_operator")updates.ready_at=at;
-  if(state==="postponed"||state==="closed"||state==="expired")updates.ready_at=null;
+  if(state==="ready_for_operator"){
+   updates.ready_at=at;updates.dashboard_followup_at=null;
+  }
+  if(state==="postponed"){
+   updates.ready_at=null;updates.dashboard_followup_at=nextDashboardFollowup(Date.now(),record.provider_deadline_at);
+  }
+  if(state==="closed"||state==="expired"){
+   updates.ready_at=null;updates.dashboard_followup_at=null;
+  }
   const {data,error}=await db.from("customer_verification_actions")
    .update(updates).eq("id",record.id).eq("version",record.version)
    .select("id,state,version,updated_at").maybeSingle();
   if(error)throw Error("verification_update_unavailable");
   if(!data)return respond({error:"This request changed. Refresh and try again."},409);
   return respond({action:data,provider_contacted:false,code_requested:false,
-   reminder_scheduled:false,submission_recorded:false});
+   reminder_scheduled:false,notification_sent:false,submission_recorded:false,
+   dashboard_followup_recorded:state==="postponed"});
  }
  try{
   if(action==="admin_rules"){
@@ -194,10 +203,11 @@ Deno.serve(async req=>{
       provider:context.site.name,case_number:context.case_number});
    }
    const {data:actions,error:ae}=await db.from("customer_verification_actions")
-    .select("id,job_id,user_id,site_slug,verification_method,state,version,updated_at")
+    .select("id,job_id,user_id,site_slug,verification_method,state,version,updated_at,provider_challenge_started_at,provider_deadline_at,dashboard_followup_at")
     .order("requested_at",{ascending:false}).limit(60);
    if(ae)throw Error("action_list_unavailable");
-   return respond({eligible_jobs:eligible,actions:actions||[],
+   return respond({eligible_jobs:eligible,
+    actions:(actions||[]).map((a:any)=>({...a,...challengeTiming(a)})),
     live_provider_verification_enabled:false,customer_notifications_enabled:false});
   }
   if(action==="admin_assign"){
@@ -220,6 +230,34 @@ Deno.serve(async req=>{
    return respond({action:created,notification_sent:false,
     code_requested:false,provider_contacted:false},201);
   }
+  if(action==="admin_record_challenge"){
+   if(!validId(body.action_id)||!Number.isInteger(body.expected_version)||
+      body.confirmed_actual_provider_challenge!==true||
+      typeof body.issued_at!=="string"||body.issued_at.length>40)
+    return respond({error:"An actual provider-issued challenge must be independently confirmed"},400);
+   const context=await actionContext(body.action_id);
+   if(!context)return respond({error:"Verified customer action not found"},404);
+   const row=context.record;
+   if(row.version!==body.expected_version)return respond({error:"Review changed. Refresh and retry"},409);
+   if(["closed","expired"].includes(row.state)||row.provider_deadline_at)
+    return respond({error:"Challenge already recorded or review closed"},409);
+   const {data:rule,error}=await db.from("provider_verification_rules")
+    .select("rule_status,methods,deadline_minutes").eq("site_slug",row.site_slug).maybeSingle();
+   if(error||!reviewedRuleAllowsCustomerMethod(rule,row.verification_method))
+    return respond({error:"Provider verification rule is not reviewed"},403);
+   const window=verifiedChallengeWindow(body.issued_at,rule.deadline_minutes);
+   if(!window)return respond({error:"Challenge time is invalid, deadline unknown, or already expired"},409);
+   const {data:updated,error:writeError}=await db.from("customer_verification_actions")
+    .update({...window,version:row.version+1,last_actor_id:user.id,
+      updated_at:new Date().toISOString(),dashboard_followup_at:null})
+    .eq("id",row.id).eq("version",row.version)
+    .is("provider_deadline_at",null)
+    .select("id,version,provider_deadline_at").maybeSingle();
+   if(writeError)throw Error("challenge_timing_save_failed");
+   if(!updated)return respond({error:"Review changed. Refresh and retry"},409);
+   return respond({action:updated,deadline_source:"human_confirmed_provider_challenge",
+    notification_sent:false,code_requested:false,provider_contacted:false});
+  }
   if(action==="admin_close"){
    if(!validId(body.action_id)||!exact(body.state,["closed","expired"])||
       !Number.isInteger(body.expected_version))
@@ -234,7 +272,7 @@ Deno.serve(async req=>{
   }
   if(action==="customer_list"){
    const {data:rows,error}=await db.from("customer_verification_actions")
-    .select("id,job_id,user_id,site_slug,verification_method,state,version,requested_at,ready_at,provider_deadline_at")
+    .select("id,job_id,user_id,site_slug,verification_method,state,version,requested_at,ready_at,provider_challenge_started_at,provider_deadline_at,dashboard_followup_at")
     .eq("user_id",user.id).order("requested_at",{ascending:false}).limit(40);
    if(error)throw Error("customer_actions_unavailable");
    const safe:any[]=[];
@@ -245,7 +283,7 @@ Deno.serve(async req=>{
     safe.push({id:item.id,provider:context.site.name,
      case_number:context.case_number,verification_method:item.verification_method,
      state:item.state,version:item.version,requested_at:item.requested_at,
-     provider_deadline_at:item.provider_deadline_at,ready_at:item.ready_at,
+     ...challengeTiming(item),ready_at:item.ready_at,
      // Do not deep-link into an unapproved provider session or expose OTPs.
      official_url:null});
    }
@@ -263,6 +301,13 @@ Deno.serve(async req=>{
    const next=action==="customer_ready"?"ready_for_operator":"postponed";
    if(!customerReadinessTransitionAllowed(context.record.state,action))
     return respond({error:"This verification request cannot be changed"},409);
+   const currentTiming=challengeTiming(context.record);
+   if(currentTiming.provider_status==="expired")
+    return respond({error:"Provider challenge is expired. Ask the operator for a new permitted verification attempt."},409);
+   if(action==="customer_later"&&
+      (currentTiming.provider_status==="urgent"||
+       currentTiming.provider_status==="expiring_soon"))
+    return respond({error:"Provider verification is time-sensitive. Contact the operator before postponing."},409);
    return updateState(context.record,next);
   }
   return respond({error:"Unknown action"},400);
