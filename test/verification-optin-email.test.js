@@ -77,6 +77,6 @@ test('customer/admin pages have separate real-only notification controls',()=>{
  const js=read('pages/auth.js');
  for(const term of ["action:'customer_email_preferences'","action:'customer_email_update'",
   'confirmed_email_notifications:enable',"action:'admin_send_due_verification_emails'",
-  'confirm_send_due:true','Generic verification reminders'])
+  'confirm_send_due:true','No provider verification occurred.'])
   assert.ok(js.includes(term),term);
 });
