@@ -49,3 +49,20 @@ The existing inbound Gmail worker matches replies to cases that already have an 
 ## Future enhancements
 
 After a consenting test user and first-party sender verification become available, verify a real provider email via the operator's own mailbox, demonstrate the paid-case association and capture an actual provider response. Add reminder notices for expiring email verification links using metadata only, without storing or opening tokens. Support inbox for general tickets remains a separate issue and is not enabled here.
+
+
+## Phase 2F: case suggestions and 24-hour deadline triage
+
+This enhancement remains **header only, administrator only and non-automatic**.
+
+- Spy Dialer's official instructions at https://www.spydialer.com/optout say that the emailed link requires a new request after 24 hours. We use the Gmail `internalDate` received timestamp **only as an estimated start time**. The actual issuance time may differ; therefore the displayed deadline is a conservative indication, not guaranteed link validity.
+- The private Edge API derives `expires_at`, `deadline_state` (`pending`, `expiring_soon`, `expired`, `manually_reviewed`, `blocked`) and `minutes_remaining` on each list/candidate refresh. Under 3 hours remaining is flagged for attention. **There are no asynchronous alerts, new emails, scheduler jobs, or automatic state changes** in this phase.
+- An expired/invalid-date **candidate cannot be newly linked**, even if an operator submits the previous form. Previously linked emails show an estimated expired indicator and may be marked `expired` or `blocked` by an administrator.
+- Gmail's `Subject` header is fetched transiently as metadata. Only the strict case marker `PD-YY-NNNNNN` is inspected. The full subject is **never returned to the browser, logged, stored or shown**. No bodies, links, attachments or codes are retrieved.
+- A **unique existing** queue job for the case marker may be suggested after the server **rechecks the case payment, signed authorization, exact confirmed listing and provider match**. Ambiguous, duplicate, invalid, absent or unrelated markers produce **no suggestion**.
+- A sender-authenticated message with a case marker is **not proof** that the customer is the subject. A marker could have been echoed from untrusted user input. The suggestion is explicitly labeled an **untrusted subject clue**. An administrator must still independently inspect the provider email in Gmail, select the right verified case, and check the identity attestation. No automatic association or provider submission occurs.
+- Without a case marker, the matching UI remains manual. At present there are zero active paid customer cases, so no genuine candidate-to-case association can be exercised in production.
+- Final-submission, CAPTCHA, verification link interaction, customer updates, automatic matching, production payments, and the actual Spy Dialer browser adapter remain **disabled**.
+- No schema change is necessary: deadline values are calculated from the already stored `received_at` values and rendered when the administrator refreshes the page.
+
+**Testing**: `test/provider-verification-triage.test.js` exercises boundary timestamps, multiple/ambiguous case markers, spoofed sender, wrong recipient, expired messages, and the explicit confirmation gate. The existing mail and browser security tests continue to run.
