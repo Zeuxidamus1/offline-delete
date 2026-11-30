@@ -1330,11 +1330,11 @@ function initializeCustomerVerificationCenter() {
      const ready=document.createElement('button');ready.type='button';
      ready.className='listing-secondary';ready.textContent="I'm Ready";
      const later=document.createElement('button');later.type='button';
-     later.className='listing-secondary';later.textContent='Check Again Tomorrow';
+     later.className='listing-secondary';later.textContent='Save for Later';
      const buttons=document.createElement('div');buttons.className='billing-actions';
      buttons.style.cssText='display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem';
      buttons.append(ready);
-     if(item.state==='awaiting_customer')buttons.append(later);
+     if(item.state==='awaiting_customer'&&!['urgent','expiring_soon'].includes(item.provider_status))buttons.append(later);
      const send=async action=>{
       if(busy)return;
       busy=true;ready.disabled=true;later.disabled=true;
@@ -1343,7 +1343,7 @@ function initializeCustomerVerificationCenter() {
        await call({action,action_id:item.id,expected_version:item.version});
        feedback.textContent=action==='customer_ready'
         ?'Availability recorded. A human administrator must coordinate the next step. No code was requested.'
-        :'Saved for a dashboard-only check-in tomorrow. Automatic reminders are not active; no email or SMS was sent.';
+        :'Saved for a dashboard-only check-in. Automatic reminders are not active; no email or SMS was sent.';
       }catch(error){
        feedback.textContent=error?.message||'Could not save your preference.';
       }finally{busy=false;await load();}
