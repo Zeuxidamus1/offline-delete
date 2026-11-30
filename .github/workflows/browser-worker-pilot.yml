@@ -12,7 +12,7 @@ permissions:
   contents: read
 jobs:
   simulated-browser-pilot:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - name: Checkout branch
