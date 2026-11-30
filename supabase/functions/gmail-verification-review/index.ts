@@ -4,6 +4,7 @@ import {
  candidateFromMetadata,verifiedJobAssociation,
  MESSAGE_ID_PATTERN,REVIEW_STATES,JOB_REVIEW_STATES
 } from "../_shared/provider-verification-mail.js";
+import {verificationDeadline,suggestedCaseFromMetadata} from "../_shared/provider-verification-triage.js";
 
 // Admin-only metadata review. Does not read message bodies, extract or open URLs,
 // submit opt-outs, alter customer case states, or send/forward any mail.
@@ -137,7 +138,8 @@ Deno.serve(async req=>{
     last_sync_at:connection?.last_sync_at||null,
     last_error_code:connection?.last_error_code||null,
     provider_submission_enabled:false,verification_link_opening_enabled:false,
-    automatic_case_matching_enabled:false});
+    automatic_case_matching_enabled:false,case_suggestions_enabled:true,
+    expiration_tracking_enabled:true,link_window_hours:24});
   }
   if(body.action==="list"){
    const [links,jobs]=await Promise.all([
@@ -158,7 +160,8 @@ Deno.serve(async req=>{
     reviews:(links.data||[]).map((r:any)=>({
       id:r.id,job_id:r.job_id,case_number:caseNums.get(jobMap.get(r.job_id)?.case_id)||null,
       site_slug:r.site_slug,state:r.state,version:r.version,
-      received_at:r.received_at,updated_at:r.updated_at
+      received_at:r.received_at,updated_at:r.updated_at,
+      ...verificationDeadline(r.received_at,r.state)
     })),
     jobs:(jobs.data||[]).filter((j:any)=>JOB_REVIEW_STATES.includes(j.status))
       .map((j:any)=>({id:j.id,site_slug:j.site_slug,
@@ -175,19 +178,52 @@ Deno.serve(async req=>{
    const listed=await getGoogleJson(listUrl,access);
    const ids=(listed.messages||[]).slice(0,15)
      .map((x:any)=>x.id).filter(safeMailId);
-   const [metadata,linked]=await Promise.all([
+   const [metadata,linked,queue]=await Promise.all([
     Promise.all(ids.map(async(id:string)=>{
-     try{return candidateFromMetadata(await messageMetadata(id,access));}
+     try{return await messageMetadata(id,access);}
      catch{return null;}
     })),
     ids.length?db.from(linkedTable).select("gmail_message_id").in("gmail_message_id",ids):
-      Promise.resolve({data:[],error:null})
+      Promise.resolve({data:[],error:null}),
+    db.from("subscription_browser_jobs").select("id,case_id,site_slug,status")
+     .eq("site_slug","spydialer").in("status",JOB_REVIEW_STATES).limit(80)
    ]);
-   if(linked.error)throw Error("linked_messages_unavailable");
+   if(linked.error||queue.error)throw Error("mail_triage_unavailable");
    const seen=new Set((linked.data||[]).map((x:any)=>x.gmail_message_id));
-   return reply({candidates:metadata.filter((c:any)=>c&&!seen.has(c.gmail_message_id)),
-    metadata_only:true,contains_message_bodies:false,
-    no_submission:true,link_opening_disabled:true});
+   const caseIds=[...new Set((queue.data||[]).map((j:any)=>j.case_id))];
+   const cases=caseIds.length?await db.from("subscription_cases")
+    .select("id,case_number").in("id",caseIds):{data:[],error:null};
+   if(cases.error)throw Error("case_suggestions_unavailable");
+   const caseMap=new Map((cases.data||[]).map((c:any)=>[c.id,c.case_number]));
+   const jobChoices=(queue.data||[]).map((j:any)=>({
+    id:j.id,site_slug:j.site_slug,status:j.status,
+    case_number:caseMap.get(j.case_id)||null
+   }));
+   const proposed:any[]=[];
+   for(const message of metadata){
+    const candidate=candidateFromMetadata(message);
+    if(!candidate||seen.has(candidate.gmail_message_id))continue;
+    const clock=verificationDeadline(candidate.received_at);
+    const possible=suggestedCaseFromMetadata(message,jobChoices);
+    let suggestion:null|{job_id:string;case_number:string;
+      evidence:string;requires_manual_confirmation:boolean}=null;
+    if(possible&&clock.deadline_state!=="expired"){
+     // Confirm every suggested job is still paid and signed before exposing it.
+     const context=await jobContext(possible.job_id);
+     if(verifiedJobAssociation(context||{}).ok)
+      suggestion={job_id:possible.job_id,case_number:possible.case_number,
+       evidence:possible.evidence,
+       requires_manual_confirmation:true};
+    }
+    proposed.push({...candidate,...clock,suggestion});
+   }
+   const rank=(state:string)=>state==="expiring_soon"?0:state==="pending"?1:2;
+   proposed.sort((a:any,b:any)=>rank(a.deadline_state)-rank(b.deadline_state)||
+     String(a.expires_at).localeCompare(String(b.expires_at)));
+   return reply({candidates:proposed,metadata_only:true,
+    contains_message_bodies:false,no_submission:true,
+    case_suggestions_unverified:true,automatic_case_linking:false,
+    link_opening_disabled:true});
   }
   if(body.action==="link"){
    if(!safeMailId(body.gmail_message_id)||!safeId(body.job_id)||
@@ -201,6 +237,9 @@ Deno.serve(async req=>{
     await messageMetadata(body.gmail_message_id,access));
    if(!candidate||candidate.site_slug!==work!.job.site_slug)
     return reply({error:"Message is not an eligible authenticated provider candidate"},403);
+   const deadline=verificationDeadline(candidate.received_at);
+   if(deadline.deadline_state==="expired"||deadline.deadline_state==="unknown")
+    return reply({error:"Verification link window has expired. Request a new provider link."},409);
    const {data:existing,error:existErr}=await db.from(linkedTable)
     .select("id,job_id,state").eq("gmail_message_id",candidate.gmail_message_id).maybeSingle();
    if(existErr)throw Error("mail_review_unavailable");
@@ -224,10 +263,16 @@ Deno.serve(async req=>{
       body.expected_version>=1000000)
     return reply({error:"Invalid review update"},400);
    const {data:prior,error:lookupErr}=await db.from(linkedTable)
-    .select("id,version,state").eq("id",body.review_id).maybeSingle();
+    .select("id,job_id,version,state").eq("id",body.review_id).maybeSingle();
    if(lookupErr||!prior)return reply({error:"Review not found"},404);
    if(prior.version!==body.expected_version)
     return reply({error:"Review has changed. Refresh and retry"},409);
+   // Old or revoked cases may be blocked/expired but never advanced.
+   if(!["expired","blocked"].includes(body.state)){
+    const context=await jobContext(prior.job_id);
+    if(!verifiedJobAssociation(context||{}).ok)
+     return reply({error:"Customer case is no longer eligible for review"},403);
+   }
    const {data:updated,error:saveErr}=await db.from(linkedTable)
     .update({state:body.state,version:prior.version+1,
      updated_by:user.id,updated_at:new Date().toISOString()})
