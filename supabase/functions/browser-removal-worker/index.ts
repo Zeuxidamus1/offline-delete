@@ -26,7 +26,8 @@ async function safeSecretMatch(supplied:string,configured:string){
 const reasonCodes=new Set([
  "form_prepared","navigation_blocked","approved_form_unavailable",
  "field_not_unique_visible_or_enabled","approval_incomplete","unapproved_form_url",
- "invalid_browser_page","page_did_not_match_approved_route","approved_field_labels_missing",
+ "invalid_browser_page","approved_hostname_missing_or_invalid",
+ "page_did_not_match_approved_route","approved_field_labels_missing",
  "unsupported_or_invalid_field","field_count_invalid","field_preparation_interrupted",
  "worker_timeout","operator_required","browser_error","authorization_not_current"
 ]);
