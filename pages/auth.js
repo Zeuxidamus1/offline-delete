@@ -1813,6 +1813,187 @@ async function initializeAdminGmail() {
   });
 }
 
+function initializeAdminGmailVerification() {
+ const root=document.getElementById('admin-mail-verification');
+ const feedback=document.getElementById('admin-mail-verification-feedback');
+ const check=document.getElementById('admin-mail-check');
+ const refresh=document.getElementById('admin-mail-refresh');
+ const candidates=document.getElementById('admin-mail-verification-candidates');
+ const linked=document.getElementById('admin-mail-verification-linked');
+ if(!root||!feedback||!check||!refresh||!candidates||!linked||
+    root.dataset.initialized)return;
+ root.dataset.initialized='true';
+ const stateNames={
+  linked_pending_human:'Linked, needs manual verification',
+  waiting_for_customer:'Waiting for customer',
+  operator_reviewed:'Reviewed by operator (no submission claim)',
+  expired:'Verification email expired',
+  blocked:'Blocked'
+ };
+ const stateOptions=[
+  ['linked_pending_human','Needs human review'],
+  ['waiting_for_customer','Waiting for customer'],
+  ['operator_reviewed','Manual review recorded'],
+  ['expired','Verification link expired'],
+  ['blocked','Blocked']
+ ];
+ let busy=false,availableJobs=[];
+ const call=async body=>{
+  const {data,error}=await withTimeout(supabase.functions.invoke(
+   'gmail-verification-review',{method:'POST',body}),20000)
+   .catch(()=>({data:null,error:true}));
+  if(error||data?.error){
+   let message=data?.error||'Verification mailbox unavailable.';
+   try{
+    const detail=await error?.context?.json();
+    if(typeof detail?.error==='string')message=detail.error;
+   }catch{}
+   throw new Error(message);
+  }
+  return data;
+ };
+ function hint(parent,message){
+  const element=document.createElement('p');
+  element.className='app-hint';element.textContent=message;
+  parent.append(element);
+ }
+ function action(label,callback){
+  const button=document.createElement('button');
+  button.type='button';button.className='listing-secondary';
+  button.textContent=label;button.addEventListener('click',callback);
+  return button;
+ }
+ async function load(){
+  if(busy)return;
+  busy=true;refresh.disabled=true;check.disabled=true;
+  feedback.textContent='Checking linked provider verification reviews…';
+  try{
+   const [status,results]=await Promise.all([
+    call({action:'status'}),call({action:'list'})
+   ]);
+   linked.replaceChildren();
+   availableJobs=Array.isArray(results.jobs)?results.jobs:[];
+   const rows=Array.isArray(results.reviews)?results.reviews:[];
+   feedback.textContent=status.connected&&status.readonly?
+    'Read-only mailbox connected: '+status.mailbox+
+    '. Provider links are never opened by PrivacyDucks.':
+    'The authorized support mailbox needs a read-only connection.';
+   if(!rows.length){
+    hint(linked,'No provider verification messages are linked to customer cases.');
+   }
+   for(const item of rows){
+    const card=document.createElement('div');
+    card.className='admin-task-entry';
+    const title=document.createElement('strong');
+    title.textContent=(item.case_number||'Subscription case')+
+     ' · Spy Dialer';
+    const detail=document.createElement('small');
+    detail.textContent=(stateNames[item.state]||'Review required')+
+     ' · received '+new Date(item.received_at).toLocaleDateString();
+    card.append(title,detail);
+    const input=document.createElement('select');
+    input.setAttribute('aria-label','Verification review status');
+    for(const [value,name] of stateOptions){
+     const option=document.createElement('option');
+     option.value=value;option.textContent=name;input.append(option);
+    }
+    input.value=item.state;
+    const save=action('Save Review',async()=>{
+     if(busy)return;
+     busy=true;save.disabled=true;
+     feedback.textContent='Saving internal email review state…';
+     try{
+      await call({action:'review',review_id:item.id,
+       state:input.value,expected_version:item.version});
+      feedback.textContent='Review recorded. No link opened or provider request submitted.';
+     }catch(error){feedback.textContent=error?.message||'Review was not saved.';}
+     finally{busy=false;await load();}
+    });
+    const fields=document.createElement('div');
+    fields.className='billing-actions';
+    fields.style.cssText='display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.5rem';
+    fields.append(input,save);card.append(fields);linked.append(card);
+   }
+  }catch{
+   linked.replaceChildren();
+   hint(linked,'Verification review status is unavailable.');
+   feedback.textContent='Could not check the read-only mailbox. No provider action occurred.';
+  }finally{busy=false;refresh.disabled=false;check.disabled=false;}
+ }
+ function renderCandidates(rows){
+  candidates.replaceChildren();
+  if(!rows.length){
+   hint(candidates,'No eligible authenticated Spy Dialer email headers were found in the last 30 days.');
+   return;
+  }
+  const heading=document.createElement('h3');
+  heading.textContent='Possible provider messages';candidates.append(heading);
+  hint(candidates,'These are only metadata candidates. Check the original email in the support Gmail account before linking it to the exact authorized customer case.');
+  for(const item of rows){
+   const card=document.createElement('div');
+   card.className='admin-task-entry';
+   const title=document.createElement('strong');
+   title.textContent='Spy Dialer · '+item.sender_domain;
+   const received=document.createElement('small');
+   received.textContent='Received '+new Date(item.received_at).toLocaleString();
+   card.append(title,received);
+   const select=document.createElement('select');
+   select.setAttribute('aria-label','Select authorized customer case');
+   const blank=document.createElement('option');
+   blank.value='';blank.textContent='Select a verified customer case';
+   select.append(blank);
+   for(const job of availableJobs){
+    const option=document.createElement('option');
+    option.value=job.id;
+    option.textContent=(job.case_number||'Subscription case')+
+     ' · '+job.status.replaceAll('_',' ');
+    select.append(option);
+   }
+   const confirmation=document.createElement('label');
+   confirmation.style.cssText='display:flex;align-items:start;gap:.4rem;margin:.6rem 0';
+   const checkbox=document.createElement('input');
+   checkbox.type='checkbox';
+   const wording=document.createElement('span');
+   wording.textContent='I inspected this email in Gmail and confirmed it belongs to this exact customer and authorized case.';
+   confirmation.append(checkbox,wording);
+   const link=action('Link for Manual Review',async()=>{
+    if(busy||!select.value||!checkbox.checked)return;
+    busy=true;link.disabled=true;
+    feedback.textContent='Checking case authorization and email origin…';
+    try{
+     await call({action:'link',gmail_message_id:item.gmail_message_id,
+      job_id:select.value,confirmed_customer_match:checkbox.checked});
+     feedback.textContent='Email reference linked for human review. No email link was opened.';
+     candidates.replaceChildren();
+    }catch(error){feedback.textContent=error?.message||'Unable to link email.';}
+    finally{busy=false;await load();}
+   });
+   link.disabled=true;
+   const validate=()=>{link.disabled=busy||!select.value||!checkbox.checked;};
+   checkbox.addEventListener('change',validate);
+   select.addEventListener('change',validate);
+   const group=document.createElement('div');
+   group.className='billing-actions';
+   group.style.cssText='display:flex;flex-wrap:wrap;gap:.5rem;align-items:center';
+   group.append(select,link);
+   card.append(group,confirmation);candidates.append(card);
+  }
+ }
+ check.addEventListener('click',async()=>{
+  if(busy)return;
+  busy=true;check.disabled=true;refresh.disabled=true;
+  feedback.textContent='Reading Gmail headers only. No emails or links will be opened.';
+  try{
+   const data=await call({action:'candidates'});
+   renderCandidates(Array.isArray(data.candidates)?data.candidates:[]);
+   feedback.textContent='Header review complete. Case matching requires a separate operator confirmation.';
+  }catch(error){feedback.textContent=error?.message||'Could not check provider email headers.';}
+  finally{busy=false;check.disabled=false;refresh.disabled=false;}
+ });
+ refresh.addEventListener('click',load);
+ void load();
+}
+
 function initializeAdminCaseTools() {
  const form=document.getElementById('admin-case-search-form');
  const input=document.getElementById('admin-case-search');
@@ -2484,6 +2665,7 @@ async function initializeAdminOperations(user) {
   void initializeAdminOperatorReviews();
   initializeAdminCaseTools();
   initializeAdminGmail();
+  initializeAdminGmailVerification();
   const load=async()=>{
     const {data,error}=await supabase.functions.invoke('case-admin',{method:'POST',body:{action:'list'}});
     if(error||!data){if(access)access.textContent='Could not load administrator queue.';return;}

@@ -1,0 +1,51 @@
+name: Provider verification inbox safety and build
+on:
+  pull_request:
+    paths:
+      - 'supabase/functions/gmail-verification-review/**'
+      - 'supabase/functions/_shared/provider-verification-mail.js'
+      - 'test/provider-verification-mail.test.js'
+      - 'supabase/migrations/*provider_gmail_verification*.sql'
+      - 'pages/auth.js'
+      - 'build-pages.mjs'
+      - '.github/workflows/provider-verification-mail.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  metadata-only-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SUPABASE_URL: https://plapeurvvjezzdeoyxmu.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_preview_only_no_live_connection
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Run Node unit tests without Gmail network access
+        run: npm test
+      - name: Validate JavaScript and Edge Function TypeScript syntax
+        run: |
+          node --check pages/auth.js
+          node --check supabase/functions/_shared/provider-verification-mail.js
+          node --check build-pages.mjs
+          node --input-type=commonjs -e "const fs=require('node:fs');const esbuild=require('esbuild');esbuild.transformSync(fs.readFileSync('supabase/functions/gmail-verification-review/index.ts','utf8'),{loader:'ts',target:'esnext'});"
+      - name: Build private production-shaped preview without publishing
+        run: node build-pages.mjs
+      - name: Verify admin inbox exists only on admin page
+        run: |
+          node --input-type=module -e "
+          import fs from 'node:fs';
+          const admin=fs.readFileSync('pages-dist/admin.html','utf8');
+          const dash=fs.readFileSync('pages-dist/dashboard.html','utf8');
+          const bundle=fs.readFileSync('pages-dist/account-password.js','utf8');
+          for(const id of ['admin-mail-verification','admin-mail-check','admin-mail-verification-linked']){
+            if(!admin.includes('id=\"'+id+'\"'))process.exit(1);
+            if(dash.includes('id=\"'+id+'\"'))process.exit(1);
+          }
+          if(!bundle.includes('gmail-verification-review'))process.exit(1);
+          "
