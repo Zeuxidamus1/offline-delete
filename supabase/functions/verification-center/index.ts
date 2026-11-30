@@ -20,6 +20,8 @@ const customerMethods=["customer_email","sms","captcha","identity","phone_call",
 const jobStates=["review_pending","needs_operator","prepared_not_submitted"];
 const taskStates=["research_needed","manual_action","ready_to_send","customer_action"];
 const readyStates=["awaiting_customer","ready_for_operator","postponed","expired","closed"];
+const emailAddress=(value:unknown)=>typeof value==="string"&&value.length<=254&&
+ /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const policies={
  agent_policy:["unknown","permitted","conditional","not_permitted"],
  retry_policy:["unknown","permitted","human_review","prohibited"],
@@ -52,7 +54,7 @@ Deno.serve(async req=>{
   if(!body||typeof body!=="object"||Array.isArray(body))throw Error("invalid");
  }catch{return respond({error:"Invalid request"},400);}
  const action=body.action;
- const adminActions=new Set(["admin_rules","admin_rule_save","admin_assign","admin_actions","admin_close","admin_record_challenge"]);
+ const adminActions=new Set(["admin_rules","admin_rule_save","admin_assign","admin_actions","admin_close","admin_record_challenge","admin_send_due_verification_emails"]);
  const adminOnly=adminActions.has(action);
  if(adminOnly){
   const {data:role,error}=await db.from("case_administrators")
@@ -142,6 +144,128 @@ Deno.serve(async req=>{
    dashboard_followup_recorded:state==="postponed"});
  }
  try{
+  if(action==="customer_email_preferences"){
+   const {data:pref,error}=await db.from("customer_verification_email_preferences")
+    .select("enabled,consented_at,updated_at").eq("user_id",user.id).maybeSingle();
+   if(error)throw Error("email_preferences_unavailable");
+   return respond({email_reminders_opted_in:pref?.enabled===true,
+    verified_account_email:!!user.email_confirmed_at,
+    consented_at:pref?.enabled?pref.consented_at:null,
+    automatic_reminders_enabled:false,
+    email_is_sent_only_after_admin_review:true,
+    no_email_codes:true});
+  }
+  if(action==="customer_email_update"){
+   if(typeof body.enable!=="boolean"||
+      (body.enable===true&&body.confirmed_email_notifications!==true))
+    return respond({error:"Confirm optional verification emails before enabling"},400);
+   if(body.enable&&!user.email_confirmed_at)
+    return respond({error:"Please confirm your account email before opting in"},409);
+   const stamp=new Date().toISOString();
+   const {data:prior,error:readError}=await db.from("customer_verification_email_preferences")
+    .select("enabled,consented_at").eq("user_id",user.id).maybeSingle();
+   if(readError)throw Error("email_preferences_unavailable");
+   const {data:saved,error}=await db.from("customer_verification_email_preferences")
+    .upsert({user_id:user.id,enabled:body.enable,
+      consented_at:body.enable?(prior?.enabled?prior.consented_at:stamp):prior?.consented_at||null,
+      disabled_at:body.enable?null:stamp,updated_at:stamp},
+      {onConflict:"user_id"})
+    .select("enabled,updated_at").maybeSingle();
+   if(error||!saved)throw Error("email_preferences_update_failed");
+   return respond({email_reminders_opted_in:saved.enabled,automatic_reminders_enabled:false,
+    email_sent:false,preference_saved:true});
+  }
+  if(action==="admin_send_due_verification_emails"){
+   if(body.confirm_send_due!==true)return respond({error:"Confirm the administrator reminder run"},400);
+   const mailKey=Deno.env.get("RESEND_API_KEY")||"";
+   const from=Deno.env.get("PRIVACYDUCKS_ALERT_FROM")||"";
+   if(!mailKey||!emailAddress(from))return respond({
+    configured:false,sent:0,skipped:0,needs_review:0,
+    reason:"Verified outbound mail sender is not configured. No emails sent."
+   });
+   const {data:items,error}=await db.from("customer_verification_actions")
+    .select("id,job_id,user_id,site_slug,state,version,requested_at,dashboard_followup_at,provider_challenge_started_at,provider_deadline_at")
+    .in("state",["awaiting_customer","postponed"])
+    .order("requested_at",{ascending:true}).limit(30);
+   if(error)throw Error("verification_reminder_candidates_unavailable");
+   let sent=0,skipped=0,needsReview=0,scanned=0;
+   const now=Date.now();
+   for(const item of items||[]){
+    if(scanned>=30||sent+needsReview>=6)break;
+    scanned++;
+    const timing=challengeTiming(item,now);
+    if(timing.provider_status!=="not_started"){skipped++;continue;}
+    const kind=item.state==="awaiting_customer"?"assignment":"followup";
+    const trigger=kind==="assignment"?Date.parse(item.requested_at||""):
+      Date.parse(item.dashboard_followup_at||"");
+    if(!Number.isFinite(trigger)||trigger>now){skipped++;continue;}
+    const {data:pref,error:prefError}=await db.from("customer_verification_email_preferences")
+     .select("enabled,consented_at").eq("user_id",item.user_id).maybeSingle();
+    if(prefError||!pref?.enabled){skipped++;continue;}
+    const consent=Date.parse(pref.consented_at||"");
+    // No retroactive notifications for an action created before the customer opted in.
+    if(!Number.isFinite(consent)||consent>trigger){skipped++;continue;}
+    const ctx=await jobContext(item.job_id);
+    if(!ctx||ctx.job.user_id!==item.user_id||
+       ctx.job.site_slug!==item.site_slug){skipped++;continue;}
+    const {data:account,error:accountError}=await db.auth.admin.getUserById(item.user_id);
+    const target=account?.user?.email;
+    if(accountError||!account?.user?.email_confirmed_at||!emailAddress(target)){
+     skipped++;continue;
+    }
+    const key="v1:"+item.id+":"+kind+":"+item.version;
+    // First successful claim wins. Failed/uncertain deliveries require review, not a blind retry.
+    const {data:claim,error:claimError}=await db.from("customer_verification_email_deliveries")
+     .insert({user_id:item.user_id,action_id:item.id,
+      event_key:key,event_kind:kind,status:"sending"})
+     .select("id").maybeSingle();
+    if(claimError?.code==="23505"){skipped++;continue;}
+    if(claimError||!claim){needsReview++;continue;}
+    try{
+     // Double check immediately before dispatch: customer can turn email off at any time.
+     const {data:stillOpted}=await db.from("customer_verification_email_preferences")
+      .select("enabled,consented_at").eq("user_id",item.user_id).maybeSingle();
+     if(stillOpted?.enabled!==true||
+        stillOpted.consented_at!==pref.consented_at){
+      await db.from("customer_verification_email_deliveries")
+       .update({status:"needs_review",failure_kind:"consent_changed"}).eq("id",claim.id);
+      skipped++;continue;
+     }
+     const message="A PrivacyDucks verification task needs your attention. "+
+      "Please sign in to review it at https://privacyducks.com/managed.html. "+
+      "We will never ask you to reply with passwords, text-message codes, "+
+      "or identity documents. Manage notification preferences in your account. "+
+      "If the provider requires identity verification, use only its official website. "+
+      "Support: support@privacyducks.com";
+     const resp=await fetch("https://api.resend.com/emails",{
+      method:"POST",signal:AbortSignal.timeout(12000),
+      headers:{"Authorization":"Bearer "+mailKey,
+       "Content-Type":"application/json","Idempotency-Key":"pd-verification-"+key},
+      body:JSON.stringify({
+       from,to:[target],
+       subject:"PrivacyDucks: Verification task needs your attention",
+       text:message
+      })
+     });
+     const receipt=resp.ok?await resp.json().catch(()=>null):null;
+     if(!resp.ok||!receipt?.id)throw Error("delivery_unconfirmed");
+     const {error:updateError}=await db.from("customer_verification_email_deliveries")
+      .update({status:"sent",sent_at:new Date().toISOString(),failure_kind:null})
+      .eq("id",claim.id).eq("status","sending");
+     if(updateError){needsReview++;continue;}
+     sent++;
+    }catch{
+     await db.from("customer_verification_email_deliveries")
+      .update({status:"needs_review",failure_kind:"delivery_unconfirmed"})
+      .eq("id",claim.id).eq("status","sending");
+     needsReview++;
+    }
+   }
+   return respond({configured:true,scanned,sent,skipped,
+    needs_review:needsReview,manual_dispatch:true,
+    automatic_reminders_enabled:false,
+    sensitive_verification_content_emailed:false});
+  }
   if(action==="admin_rules"){
    const {data:rules,error}=await db.from("provider_verification_rules")
     .select("site_slug,rule_status,methods,agent_policy,retry_policy,session_handoff,deadline_minutes,official_url,reference_url,reviewed_at,version")
