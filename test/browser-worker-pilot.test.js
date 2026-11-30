@@ -11,6 +11,7 @@ test('API bridge fails closed on unsafe hosts, no key, bad job IDs',async()=>{
  for(const bad of [
   'http://plapeurvvjezzdeoyxmu.supabase.co/functions/v1/browser-removal-worker',
   'https://evil.com/functions/v1/browser-removal-worker',
+  'https://attacker.supabase.co/functions/v1/browser-removal-worker',
   'https://plapeurvvjezzdeoyxmu.supabase.co.evil.com/functions/v1/browser-removal-worker',
   'https://user:pass@plapeurvvjezzdeoyxmu.supabase.co/functions/v1/browser-removal-worker'
  ])assert.throws(()=>createBrowserWorkerClient({
