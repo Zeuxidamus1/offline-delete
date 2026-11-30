@@ -190,7 +190,8 @@ Deno.serve(async req=>{
     no_submission:true,link_opening_disabled:true});
   }
   if(body.action==="link"){
-   if(!safeMailId(body.gmail_message_id)||!safeId(body.job_id))
+   if(!safeMailId(body.gmail_message_id)||!safeId(body.job_id)||
+      body.confirmed_customer_match!==true)
     return reply({error:"Select an actual message and reviewable case"},400);
    const work=await jobContext(body.job_id);
    const eligible=verifiedJobAssociation(work||{});
