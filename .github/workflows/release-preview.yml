@@ -1,0 +1,48 @@
+name: Verify admin release preview
+on:
+  pull_request:
+    paths:
+      - 'build-pages.mjs'
+      - 'pages/**'
+      - 'test/**'
+      - 'supabase/functions/**'
+      - '.github/workflows/release-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  safe-preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SUPABASE_URL: https://plapeurvvjezzdeoyxmu.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_preview_only_no_live_connection
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Run regression suite
+        run: npm test
+      - name: Validate syntax without touching customers
+        run: |
+          node --check pages/auth.js
+          node --check build-pages.mjs
+          node --input-type=commonjs -e "const fs=require('fs');const esbuild=require('esbuild');esbuild.transformSync(fs.readFileSync('supabase/functions/operator-verification/index.ts','utf8'),{loader:'ts',target:'esnext'});"
+      - name: Build non-deployed GitHub Pages preview
+        run: node build-pages.mjs
+      - name: Verify admin panels and bundle without provider access
+        run: |
+          node --input-type=module -e "
+          import fs from 'node:fs';
+          const page=fs.readFileSync('pages-dist/admin.html','utf8');
+          const bundle=fs.readFileSync('pages-dist/account-password.js','utf8');
+          for(const id of ['admin-browser-queue','admin-operator-verification','admin-operator-refresh','admin-operator-items']){
+            if(!page.includes('id=\"'+id+'\"'))process.exit(1);
+          }
+          if(!bundle.includes('operator-verification'))process.exit(1);
+          if(!bundle.includes('browser-removal-queue'))process.exit(1);
+          if(!page.includes('Manual CAPTCHA')&&!page.includes('manual CAPTCHA'))process.exit(1);
+          "
