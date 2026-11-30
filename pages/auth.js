@@ -2643,7 +2643,6 @@ async function initializeAdminBrowserQueue() {
   await load();
 }
 
-async 
 function initializeAdminVerificationCenter(){
  const rulesList=document.getElementById('admin-verification-rules-list');
  const rulesFeedback=document.getElementById('admin-verification-rules-feedback');
@@ -2910,7 +2909,7 @@ function initializeAdminVerificationCenter(){
  void Promise.all([loadRules(),loadJobs()]);
 }
 
-function initializeAdminOperatorReviews() {
+async function initializeAdminOperatorReviews() {
  const root=document.getElementById('admin-operator-items');
  const feedback=document.getElementById('admin-operator-feedback');
  const refresh=document.getElementById('admin-operator-refresh');
