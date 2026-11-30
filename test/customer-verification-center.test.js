@@ -94,7 +94,8 @@ test('customer and administrator each see their own real-only interface',()=>{
   assert.ok(pages.admin.includes('id="'+id+'"'),id);
  assert.ok(!pages.admin.includes('id="customer-verification-center"'));
  assert.ok(!pages.managed.includes('id="admin-verification-rules"'));
- assert.ok(!pages.home.includes('customer-verification-center'));
+ assert.ok(!Object.values(pages).some((markup,index)=>markup.includes('id="customer-verification-center"')&&Object.keys(pages)[index]!=='managed'));
+ assert.ok(!build.includes('id=\\"customer-verification-center\\" aria-labelledby=\\"home'));
  assert.ok(!pages.managed.includes('example.invalid'));
  assert.ok(!pages.managed.includes('fake_case'));
  const js=read('pages/auth.js');
