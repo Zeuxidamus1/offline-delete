@@ -2202,6 +2202,128 @@ async function initializeAdminMonthlyFulfillment(){
   await load();
 }
 
+async function initializeAdminBrowserQueue() {
+  const status=document.getElementById('admin-browser-feedback');
+  const list=document.getElementById('admin-browser-jobs');
+  const select=document.getElementById('admin-browser-candidate');
+  const enqueue=document.getElementById('admin-browser-enqueue');
+  const refresh=document.getElementById('admin-browser-refresh');
+  if(!status||!list||!select||!enqueue||!refresh||refresh.dataset.initialized)return;
+  refresh.dataset.initialized='true';
+  const labels={
+    review_pending:'Waiting for provider review',
+    approved_to_prepare:'Approved for supervised preparation',
+    needs_operator:'Operator attention required',
+    prepared_not_submitted:'Prepared, not submitted',
+    blocked:'Blocked',cancelled:'Cancelled'
+  };
+  const request=async(body)=>{
+    const {data,error}=await withTimeout(supabase.functions.invoke(
+      'browser-removal-queue',{method:'POST',body}),20000).catch(()=>({data:null,error:true}));
+    if(error||data?.error){
+      let message=data?.error||'Could not update the browser queue.';
+      try{
+        const details=await error?.context?.json();
+        if(typeof details?.error==='string')message=details.error;
+      }catch{}
+      throw new Error(message);
+    }
+    return data;
+  };
+  let working=false;
+  async function load() {
+    if(working)return;
+    working=true;
+    refresh.disabled=true;enqueue.disabled=true;
+    status.textContent='Checking authorized browser preparation work…';
+    try {
+      const {jobs=[],candidates=[]}=await request({action:'list'});
+      select.replaceChildren();
+      const first=document.createElement('option');
+      first.value='';first.textContent=candidates.length?
+        'Choose a confirmed listing':'No eligible paid, authorized listings';
+      select.append(first);
+      for(const candidate of candidates){
+        const option=document.createElement('option');
+        option.value=candidate.task_id+'|'+candidate.finding_id;
+        option.textContent=(candidate.case_number||'Pending case number')+
+          ' · '+candidate.site_name;
+        select.append(option);
+      }
+      list.replaceChildren();
+      if(!jobs.length) {
+        const empty=document.createElement('p');
+        empty.className='app-hint';
+        empty.textContent='No browser preparation jobs have been queued.';
+        list.append(empty);
+      }
+      for(const job of jobs){
+        const card=document.createElement('div');
+        card.className='admin-task-entry';
+        const heading=document.createElement('strong');
+        heading.textContent=(job.case_number||'Subscription case')+
+          ' · '+job.site_slug;
+        const meta=document.createElement('small');
+        meta.textContent=(labels[job.status]||'Requires review')+
+          ' · '+new Date(job.created_at).toLocaleDateString();
+        card.append(heading,meta);
+        const actions=document.createElement('div');
+        actions.className='billing-actions';
+        actions.style.cssText='display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem';
+        const addAction=(label,decision)=>{
+          const button=document.createElement('button');
+          button.type='button';
+          button.className='listing-secondary';
+          button.textContent=label;
+          button.addEventListener('click',async()=>{
+            if(working)return;
+            working=true;button.disabled=true;
+            status.textContent='Saving administrator review…';
+            try{
+              await request({action:'review',job_id:job.id,decision});
+              status.textContent='Review saved. No provider request was sent.';
+            }catch(e){status.textContent=e.message||'Review could not be saved.';}
+            finally{working=false;await load();}
+          });
+          actions.append(button);
+        };
+        if(['review_pending','needs_operator'].includes(job.status))
+          addAction('Approve preparation','approve_prepare');
+        if(['review_pending','approved_to_prepare'].includes(job.status))
+          addAction('Needs operator','needs_operator');
+        if(!['cancelled','prepared_not_submitted','blocked'].includes(job.status)){
+          addAction('Block','block');
+          addAction('Cancel','cancel');
+        }
+        if(actions.childElementCount)card.append(actions);
+        list.append(card);
+      }
+      status.textContent=jobs.length+' review job'+(jobs.length===1?'':'s')+
+        ' · '+candidates.length+' eligible listing'+(candidates.length===1?'':'s')+
+        '. Outbound browser submissions remain disabled.';
+    }catch{
+      status.textContent='The protected browser queue is unavailable. No provider submission was attempted.';
+    }finally{
+      working=false;refresh.disabled=false;
+      enqueue.disabled=!select.value;
+    }
+  }
+  select.addEventListener('change',()=>{enqueue.disabled=working||!select.value;});
+  enqueue.addEventListener('click',async()=>{
+    if(working||!select.value)return;
+    const [task_id,finding_id]=select.value.split('|');
+    working=true;enqueue.disabled=true;
+    status.textContent='Checking payment, authorization and exact listing…';
+    try{
+      await request({action:'enqueue',task_id,finding_id});
+      status.textContent='Review task created. No form was submitted.';
+    }catch(e){status.textContent=e.message||'Could not queue the task.';}
+    finally{working=false;await load();}
+  });
+  refresh.addEventListener('click',load);
+  await load();
+}
+
 async function initializeAdminOperations(user) {
   const access=document.getElementById('admin-access-state');
   const {data:role,error:roleError}=await withTimeout(supabase.from('case_administrators').select('user_id').eq('user_id',user.id).maybeSingle());
@@ -2210,6 +2332,7 @@ async function initializeAdminOperations(user) {
   if(roleError||!role){if(access)access.textContent='Administrator access required.';return;}
   initializeAdminBilling();
   initializeAdminMonthlyFulfillment();
+  void initializeAdminBrowserQueue();
   initializeAdminCaseTools();
   initializeAdminGmail();
   const load=async()=>{
