@@ -2812,6 +2812,7 @@ function initializeAdminVerificationCenter(){
   }finally{rulesRefresh.disabled=false;updateMethods();}
  }
  function updateMethods(){
+  const previousMethod=methodSelect.value;
   methodSelect.replaceChildren();
   const item=jobs.find(x=>x.job_id===jobSelect.value);
   const rule=rules.find(x=>x.site_slug===item?.site_slug&&x.rule_status==='reviewed');
@@ -2824,6 +2825,7 @@ function initializeAdminVerificationCenter(){
    option.value=name;option.textContent=methodNames[name]||name;
    methodSelect.append(option);
   }
+  methodSelect.value=available.includes(previousMethod)?previousMethod:'';
   assign.disabled=!jobSelect.value||!methodSelect.value||!confirmed.checked||loading;
  }
  function renderActions(rows){
@@ -2900,7 +2902,7 @@ function initializeAdminVerificationCenter(){
   }catch(error){assignFeedback.textContent=error?.message||'Assignment failed.';}
   finally{loading=false;await loadJobs();}
  });
- jobSelect.addEventListener('change',()=>{confirmed.checked=false;updateMethods();});
+ jobSelect.addEventListener('change',()=>{confirmed.checked=false;methodSelect.value='';updateMethods();});
  methodSelect.addEventListener('change',updateMethods);
  confirmed.addEventListener('change',updateMethods);
  rulesRefresh.addEventListener('click',loadRules);
