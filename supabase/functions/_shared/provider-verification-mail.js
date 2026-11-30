@@ -52,6 +52,7 @@ export function verifiedJobAssociation(input={}){
   return Object.freeze({ok:false,reason:'case_context_missing'});
  if(!JOB_REVIEW_STATES.includes(job.status)||
     job.site_slug!=='spydialer'||site.slug!=='spydialer'||
+    task.site_slug!==site.slug||
     job.task_id!==task.id||job.case_id!==task.case_id||
     job.user_id!==task.user_id||job.finding_id!==finding.id)
   return Object.freeze({ok:false,reason:'job_not_eligible'});
