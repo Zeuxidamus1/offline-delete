@@ -30,7 +30,7 @@ function packageIsValid(p,jobId){
  return true;
 }
 const FIXTURE_HOST='fixture.privacyducks.invalid';
-export const FICTIONAL_FORM=String.raw\`<!doctype html><html lang="en">
+export const FICTIONAL_FORM=String.raw`<!doctype html><html lang="en">
 <head><meta charset="utf-8"><title>Fixture-only opt-out test</title></head>
 <body>
 <h1>Offline PrivacyDucks test form</h1>
@@ -45,7 +45,7 @@ export const FICTIONAL_FORM=String.raw\`<!doctype html><html lang="en">
   e.preventDefault(); window.fixtureSubmitCount++;
  });
 </script>
-</body></html>\`;
+</body></html>`;
 export async function runBrowserPreparation({
  jobId,client,chromium,fixtureHtml=null,allowRealProvider=false
 }){
