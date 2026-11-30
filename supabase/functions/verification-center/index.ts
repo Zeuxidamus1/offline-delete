@@ -127,7 +127,7 @@ Deno.serve(async req=>{
    updates.ready_at=at;updates.dashboard_followup_at=null;
   }
   if(state==="postponed"){
-   updates.ready_at=null;updates.dashboard_followup_at=nextDashboardFollowup();
+   updates.ready_at=null;updates.dashboard_followup_at=nextDashboardFollowup(Date.now(),record.provider_deadline_at);
   }
   if(state==="closed"||state==="expired"){
    updates.ready_at=null;updates.dashboard_followup_at=null;
@@ -301,8 +301,13 @@ Deno.serve(async req=>{
    const next=action==="customer_ready"?"ready_for_operator":"postponed";
    if(!customerReadinessTransitionAllowed(context.record.state,action))
     return respond({error:"This verification request cannot be changed"},409);
-   if(challengeTiming(context.record).provider_status==="expired")
+   const currentTiming=challengeTiming(context.record);
+   if(currentTiming.provider_status==="expired")
     return respond({error:"Provider challenge is expired. Ask the operator for a new permitted verification attempt."},409);
+   if(action==="customer_later"&&
+      (currentTiming.provider_status==="urgent"||
+       currentTiming.provider_status==="expiring_soon"))
+    return respond({error:"Provider verification is time-sensitive. Contact the operator before postponing."},409);
    return updateState(context.record,next);
   }
   return respond({error:"Unknown action"},400);
