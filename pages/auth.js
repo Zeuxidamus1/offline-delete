@@ -1282,6 +1282,45 @@ function initializeCustomerVerificationCenter() {
   if(error||data?.error)throw new Error(data?.error||'Verification service unavailable.');
   return data;
  };
+ const emailConsent=document.getElementById('customer-verification-email-consent');
+ const emailSave=document.getElementById('customer-verification-email-save');
+ const emailStatus=document.getElementById('customer-verification-email-status');
+ async function loadEmailPreferences(){
+  if(!emailConsent||!emailSave||!emailStatus)return;
+  emailSave.disabled=true;emailConsent.disabled=true;
+  emailStatus.textContent='Checking your email preferences…';
+  try{
+   const data=await call({action:'customer_email_preferences'});
+   emailConsent.checked=data.email_reminders_opted_in===true;
+   if(!data.verified_account_email){
+    emailStatus.textContent='Confirm your PrivacyDucks account email before choosing email reminders.';
+    return;
+   }
+   emailStatus.textContent=emailConsent.checked?
+    'Email reminders enabled. Administrators can send eligible reminders after review. You may opt out anytime.':
+    'Email reminders are off. No verification email will be sent without your permission.';
+   emailConsent.disabled=false;emailSave.disabled=false;
+  }catch{
+   emailStatus.textContent='Email preference could not be loaded. Refresh to retry.';
+  }
+ }
+ if(emailSave){
+  emailSave.addEventListener('click',async()=>{
+   if(emailSave.disabled||!emailConsent)return;
+   const enable=emailConsent.checked;
+   emailSave.disabled=true;emailConsent.disabled=true;
+   emailStatus.textContent='Saving your preference…';
+   try{
+    const result=await call({action:'customer_email_update',enable,
+      confirmed_email_notifications:enable});
+    emailStatus.textContent=result.email_reminders_opted_in?
+      'You opted in to verification emails. Delivery occurs after administrator review. No email was sent now.':
+      'Verification emails are turned off. No email was sent.';
+   }catch(error){
+    emailStatus.textContent=error?.message||'Could not save preference. Try again.';
+   }finally{await loadEmailPreferences();}
+  });
+ }
  const load=async()=>{
   if(busy)return;
   busy=true;refresh.disabled=true;
@@ -1367,7 +1406,7 @@ function initializeCustomerVerificationCenter() {
   }finally{busy=false;refresh.disabled=false;}
  };
  refresh.addEventListener('click',load);
- void load();
+ void Promise.all([load(),loadEmailPreferences()]);
 }
 
 async function initializeManagedCases(user) {
@@ -2958,6 +2997,27 @@ function initializeAdminVerificationCenter(){
    assignFeedback.textContent='Could not load assignments. No provider action occurred.';
   }finally{assignRefresh.disabled=false;confirmed.checked=false;updateMethods();}
  }
+ const emailSend=document.getElementById('admin-verification-mail-send');
+ const emailStatus=document.getElementById('admin-verification-mail-status');
+ if(emailSend&&emailStatus)emailSend.addEventListener('click',async()=>{
+  if(loading||emailSend.disabled)return;
+  if(!window.confirm('Send generic verification reminders only to explicitly opted-in customers with real, eligible requests? No codes or provider submissions will be sent.'))return;
+  loading=true;emailSend.disabled=true;
+  emailStatus.textContent='Checking consent, payment, provider challenges, and duplicate deliveries…';
+  try{
+   const result=await call({action:'admin_send_due_verification_emails',
+    confirm_send_due:true});
+   if(!result.configured){
+    emailStatus.textContent='Outbound mail sender is not configured. No emails sent.';
+   }else{
+    emailStatus.textContent=(result.sent||0)+' confirmed sent · '+
+     (result.skipped||0)+' skipped · '+(result.needs_review||0)+
+     ' need manual delivery review. No provider verification occurred.';
+   }
+  }catch(error){
+   emailStatus.textContent=error?.message||'Could not check eligible reminders. No result confirmed.';
+  }finally{loading=false;emailSend.disabled=false;}
+ });
  assign.addEventListener('click',async()=>{
   if(loading||assign.disabled)return;
   loading=true;assign.disabled=true;
