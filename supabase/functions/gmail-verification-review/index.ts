@@ -86,7 +86,7 @@ Deno.serve(async req=>{
    encodeURIComponent(id));
   u.searchParams.set("format","metadata");
   for(const name of ["From","To","Cc","Delivered-To","X-Original-To",
-                     "Authentication-Results"])
+                     "Authentication-Results","Subject"])
    u.searchParams.append("metadataHeaders",name);
   return getGoogleJson(u,access);
  }
