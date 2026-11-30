@@ -61,8 +61,9 @@ export async function runBrowserPreparation({
  if(fixtureHtml&&!fixture)throw Error('fixture_route_not_allowed');
  let result={status:'needs_operator',reason:'browser_error',fieldsFilled:0,
              finalSubmissionPerformed:false};
- const browser=await chromium.launch({headless:true});
+ let browser;
  try{
+  browser=await chromium.launch({headless:true});
   const context=await browser.newContext({
    acceptDownloads:false,serviceWorkers:'block',permissions:[],
    ignoreHTTPSErrors:false
@@ -111,7 +112,7 @@ export async function runBrowserPreparation({
  }catch{
   result={status:'needs_operator',reason:'browser_error',fieldsFilled:0,
    finalSubmissionPerformed:false};
- }finally{await browser.close();}
+ }finally{if(browser)await browser.close();}
  const status=result.status==='prepared_not_submitted'
     ?'prepared_not_submitted':'needs_operator';
  const reason=status==='prepared_not_submitted'?'form_prepared':
