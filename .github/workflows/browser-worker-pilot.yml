@@ -1,0 +1,47 @@
+name: Supervised browser worker pilot
+on:
+  pull_request:
+    paths:
+      - 'automation/**'
+      - 'supabase/functions/browser-removal-worker/**'
+      - 'supabase/functions/_shared/reviewed-browser-adapters.js'
+      - 'test/browser-worker-pilot.test.js'
+      - 'test/spydialer-review.test.js'
+      - 'pages/provider-procedures.js'
+      - 'docs/SPYDIALER_SUPERVISED_PILOT.md'
+      - '.github/workflows/browser-worker-pilot.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  simulated-browser-pilot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+      - name: Use pinned Node runtime
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install repository dependencies
+        run: npm ci
+      - name: Unit and security regression tests
+        run: npm test
+      - name: Parse worker Edge Function TypeScript
+        run: node --input-type=commonjs -e "const fs=require('node:fs');const esbuild=require('esbuild');esbuild.transformSync(fs.readFileSync('supabase/functions/browser-removal-worker/index.ts','utf8'),{loader:'ts',target:'esnext'});"
+      - name: Validate worker syntax
+        run: |
+          node --check automation/browser-worker-client.mjs
+          node --check automation/browser-worker-runner.mjs
+          node --check automation/spydialer-review-adapter.mjs
+          node --check automation/spydialer-fixture.mjs
+      - name: Install pinned Playwright package for isolated fixture
+        run: npm install --prefix automation --no-package-lock --ignore-scripts --no-audit --no-fund
+      - name: Install Chromium on CI runner
+        run: cd automation && npx playwright install --with-deps chromium
+      - name: Exercise fictional HTTPS form with all outbound browser requests mocked
+        run: cd automation && node browser-worker-runner.mjs --fixture
+      - name: Exercise fictional Spy Dialer authorized-agent first-stage form
+        run: cd automation && node spydialer-fixture.mjs

@@ -120,6 +120,20 @@ export const PROVIDER_PROCEDURES = Object.freeze({
       "Save an authentic response and verify disappearance of the same listing."
     ])
   }),
+  spydialer: Object.freeze({
+    title: 'Spy Dialer',
+    source: 'https://www.spydialer.com/optout',
+    evidence: 'https://www.spydialer.com/notice-at-collection',
+    customerStep: 'A human must complete the anti-bot challenge. The initial request emails a link to the authorized agent, which expires after 24 hours. The consumer may also be required to verify identity or authorization.',
+    steps: Object.freeze([
+      'Check the exact customer record, signed authorization, eligibility and current provider instructions. Agent support does not constitute permission for unattended bots.',
+      'Open the official opt-out page. A human chooses the authorized-agent option and enters separate agent first name, last name and email fields, followed by the subject name and email.',
+      'Have an operator review the consent statement and complete the site human-verification challenge. Only the operator may click Continue.',
+      'Open the opt-out link received at the authorized agent mailbox within 24 hours, and complete the record-matching form as instructed. Do not automate verification.',
+      'Save a real submission receipt or confirmation email. A filled first-stage form and emailed link are not proof of submission.',
+      'If the provider approves the request, allow its stated processing period, then independently verify the listing is no longer present before marking removed.'
+    ])
+  }),
   idcrawl: Object.freeze({
     title: 'IDCrawl',
     source: 'https://www.idcrawl.com/remove-my-information',

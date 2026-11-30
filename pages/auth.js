@@ -2202,6 +2202,276 @@ async function initializeAdminMonthlyFulfillment(){
   await load();
 }
 
+async function initializeAdminBrowserQueue() {
+  const status=document.getElementById('admin-browser-feedback');
+  const list=document.getElementById('admin-browser-jobs');
+  const select=document.getElementById('admin-browser-candidate');
+  const enqueue=document.getElementById('admin-browser-enqueue');
+  const refresh=document.getElementById('admin-browser-refresh');
+  if(!status||!list||!select||!enqueue||!refresh||refresh.dataset.initialized)return;
+  refresh.dataset.initialized='true';
+  const labels={
+    review_pending:'Waiting for provider review',
+    approved_to_prepare:'Approved for supervised preparation',
+    needs_operator:'Operator attention required',
+    prepared_not_submitted:'Prepared, not submitted',
+    blocked:'Blocked',cancelled:'Cancelled'
+  };
+  const request=async(body)=>{
+    const {data,error}=await withTimeout(supabase.functions.invoke(
+      'browser-removal-queue',{method:'POST',body}),20000).catch(()=>({data:null,error:true}));
+    if(error||data?.error){
+      let message=data?.error||'Could not update the browser queue.';
+      try{
+        const details=await error?.context?.json();
+        if(typeof details?.error==='string')message=details.error;
+      }catch{}
+      throw new Error(message);
+    }
+    return data;
+  };
+  let working=false;
+  async function load() {
+    if(working)return;
+    working=true;
+    refresh.disabled=true;enqueue.disabled=true;
+    status.textContent='Checking authorized browser preparation work…';
+    try {
+      const {jobs=[],candidates=[]}=await request({action:'list'});
+      select.replaceChildren();
+      const first=document.createElement('option');
+      first.value='';first.textContent=candidates.length?
+        'Choose a confirmed listing':'No eligible paid, authorized listings';
+      select.append(first);
+      for(const candidate of candidates){
+        const option=document.createElement('option');
+        option.value=candidate.task_id+'|'+candidate.finding_id;
+        option.textContent=(candidate.case_number||'Pending case number')+
+          ' · '+candidate.site_name;
+        select.append(option);
+      }
+      list.replaceChildren();
+      if(!jobs.length) {
+        const empty=document.createElement('p');
+        empty.className='app-hint';
+        empty.textContent='No browser preparation jobs have been queued.';
+        list.append(empty);
+      }
+      for(const job of jobs){
+        const card=document.createElement('div');
+        card.className='admin-task-entry';
+        const heading=document.createElement('strong');
+        heading.textContent=(job.case_number||'Subscription case')+
+          ' · '+job.site_slug;
+        const meta=document.createElement('small');
+        meta.textContent=(labels[job.status]||'Requires review')+
+          ' · '+new Date(job.created_at).toLocaleDateString();
+        card.append(heading,meta);
+        const actions=document.createElement('div');
+        actions.className='billing-actions';
+        actions.style.cssText='display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.5rem';
+        const addAction=(label,decision)=>{
+          const button=document.createElement('button');
+          button.type='button';
+          button.className='listing-secondary';
+          button.textContent=label;
+          button.addEventListener('click',async()=>{
+            if(working)return;
+            working=true;button.disabled=true;
+            status.textContent='Saving administrator review…';
+            try{
+              await request({action:'review',job_id:job.id,decision});
+              status.textContent='Review saved. No provider request was sent.';
+            }catch(e){status.textContent=e.message||'Review could not be saved.';}
+            finally{working=false;await load();}
+          });
+          actions.append(button);
+        };
+        if(['review_pending','needs_operator'].includes(job.status))
+          addAction('Approve preparation','approve_prepare');
+        if(['review_pending','approved_to_prepare'].includes(job.status))
+          addAction('Needs operator','needs_operator');
+        if(!['cancelled','prepared_not_submitted','blocked'].includes(job.status)){
+          addAction('Block','block');
+          addAction('Cancel','cancel');
+        }
+        if(actions.childElementCount)card.append(actions);
+        list.append(card);
+      }
+      status.textContent=jobs.length+' review job'+(jobs.length===1?'':'s')+
+        ' · '+candidates.length+' eligible listing'+(candidates.length===1?'':'s')+
+        '. Outbound browser submissions remain disabled.';
+    }catch{
+      status.textContent='The protected browser queue is unavailable. No provider submission was attempted.';
+    }finally{
+      working=false;refresh.disabled=false;
+      enqueue.disabled=!select.value;
+    }
+  }
+  select.addEventListener('change',()=>{enqueue.disabled=working||!select.value;});
+  enqueue.addEventListener('click',async()=>{
+    if(working||!select.value)return;
+    const [task_id,finding_id]=select.value.split('|');
+    working=true;enqueue.disabled=true;
+    status.textContent='Checking payment, authorization and exact listing…';
+    try{
+      await request({action:'enqueue',task_id,finding_id});
+      status.textContent='Review task created. No form was submitted.';
+    }catch(e){status.textContent=e.message||'Could not queue the task.';}
+    finally{working=false;await load();}
+  });
+  refresh.addEventListener('click',load);
+  await load();
+}
+
+async function initializeAdminOperatorReviews() {
+ const root=document.getElementById('admin-operator-items');
+ const feedback=document.getElementById('admin-operator-feedback');
+ const refresh=document.getElementById('admin-operator-refresh');
+ const summary=document.getElementById('admin-operator-summary');
+ const events=document.getElementById('admin-operator-events');
+ if(!root||!feedback||!refresh||!summary||!events||
+   refresh.dataset.initialized)return;
+ refresh.dataset.initialized='true';
+ const steps=[
+  ['human_challenge','Human challenge / CAPTCHA'],
+  ['agent_email_link','Authorized agent email link'],
+  ['customer_identity','Customer identity verification'],
+  ['final_submission_review','Final submission review'],
+  ['manual_followup','Manual provider follow-up'],
+  ['on_hold','On hold']
+ ];
+ const states=[
+  ['needs_operator','Needs operator'],
+  ['waiting_customer','Waiting for customer'],
+  ['waiting_provider','Waiting for provider'],
+  ['reviewed_manual_step','Manual step reviewed'],
+  ['blocked','Blocked']
+ ];
+ const queueLabels={
+  review_pending:'Queue review pending',
+  approved_to_prepare:'Preparation approved',
+  needs_operator:'Operator attention needed',
+  prepared_not_submitted:'Prepared, not submitted',
+  blocked:'Blocked',cancelled:'Cancelled'
+ };
+ let working=false;
+ const call=async body=>{
+  const {data,error}=await withTimeout(supabase.functions.invoke(
+    'operator-verification',{method:'POST',body}),20000)
+    .catch(()=>({data:null,error:true}));
+  if(error||data?.error){
+   let message=data?.error||'Operator verification is unavailable.';
+   try{
+    const detail=await error?.context?.json();
+    if(typeof detail?.error==='string')message=detail.error;
+   }catch{}
+   throw new Error(message);
+  }
+  return data;
+ };
+ function selectControl(choices,value){
+  const element=document.createElement('select');
+  for(const [id,name] of choices){
+   const option=document.createElement('option');
+   option.value=id;option.textContent=name;
+   element.append(option);
+  }
+  element.value=value;
+  return element;
+ }
+ async function load(){
+  if(working)return;
+  working=true;refresh.disabled=true;
+  feedback.textContent='Checking actual operator review tasks…';
+  try{
+   const data=await call({action:'list'});
+   const rows=Array.isArray(data.items)?data.items:[];
+   const history=Array.isArray(data.recent_events)?data.recent_events:[];
+   const active=rows.filter(item=>item.editable);
+   root.replaceChildren();
+   summary.hidden=false;
+   summary.textContent=active.length+' requiring operator attention · '+
+     rows.length+' total browser queue jobs.';
+   if(!rows.length){
+    const message=document.createElement('p');
+    message.className='app-hint';
+    message.textContent='No customer browser jobs are awaiting human review.';
+    root.append(message);
+   }
+   for(const item of rows){
+    const card=document.createElement('div');
+    card.className='admin-task-entry';
+    const title=document.createElement('strong');
+    title.textContent=(item.case_number||'Subscription case')+' · '+item.provider;
+    const meta=document.createElement('small');
+    meta.textContent=(queueLabels[item.queue_status]||'Queue review')+
+      ' · '+(item.updated_at?
+       'Last reviewed '+new Date(item.updated_at).toLocaleDateString():
+       'Not yet assigned');
+    card.append(title,meta);
+    const fields=document.createElement('div');
+    fields.style.cssText='display:flex;flex-wrap:wrap;gap:.65rem;align-items:end;margin-top:.65rem';
+    const stageLabel=document.createElement('label');
+    stageLabel.textContent='Required action ';
+    const stage=selectControl(steps,item.stage);
+    stage.setAttribute('aria-label','Human verification step for '+(item.case_number||'case'));
+    stageLabel.append(stage);
+    const stateLabel=document.createElement('label');
+    stateLabel.textContent='Review status ';
+    const state=selectControl(states,item.state);
+    state.setAttribute('aria-label','Verification status for '+(item.case_number||'case'));
+    stateLabel.append(state);
+    fields.append(stageLabel,stateLabel);
+    const save=document.createElement('button');
+    save.type='button';save.className='listing-secondary';
+    save.textContent='Save Review';
+    save.disabled=!item.editable;
+    save.addEventListener('click',async()=>{
+     if(working)return;
+     working=true;save.disabled=true;
+     feedback.textContent='Checking case and saving internal review status…';
+     try{
+      await call({action:'save',job_id:item.job_id,
+       stage:stage.value,state:state.value,expected_version:item.version});
+      feedback.textContent='Internal review saved. No submission or removal was recorded.';
+     }catch(error){
+      feedback.textContent=error?.message||'Review was not saved.';
+     }finally{working=false;await load();}
+    });
+    fields.append(save);card.append(fields);root.append(card);
+   }
+   events.replaceChildren();
+   if(history.length){
+    const title=document.createElement('h3');
+    title.textContent='Recent review changes';events.append(title);
+    const reference=new Map(rows.map(item=>[item.job_id,
+      (item.case_number||'Subscription case')+' · '+item.provider]));
+    for(const event of history.slice(0,8)){
+     const note=document.createElement('p');
+     note.className='app-hint';
+     const stageName=steps.find(x=>x[0]===event.stage)?.[1]||'Review';
+     const stateName=states.find(x=>x[0]===event.state)?.[1]||'Updated';
+     note.textContent=(reference.get(event.job_id)||'Case')+' · '+
+       stageName+' · '+stateName+' · '+
+       new Date(event.recorded_at).toLocaleString();
+     events.append(note);
+    }
+   }
+   feedback.textContent='Manual review tracking only. No provider form or email was submitted.';
+  }catch{
+   root.replaceChildren();
+   summary.hidden=true;
+   events.replaceChildren();
+   feedback.textContent='Operator review unavailable. Refresh to retry; no provider action occurred.';
+  }finally{
+   working=false;refresh.disabled=false;
+  }
+ }
+ refresh.addEventListener('click',load);
+ await load();
+}
+
 async function initializeAdminOperations(user) {
   const access=document.getElementById('admin-access-state');
   const {data:role,error:roleError}=await withTimeout(supabase.from('case_administrators').select('user_id').eq('user_id',user.id).maybeSingle());
@@ -2210,6 +2480,8 @@ async function initializeAdminOperations(user) {
   if(roleError||!role){if(access)access.textContent='Administrator access required.';return;}
   initializeAdminBilling();
   initializeAdminMonthlyFulfillment();
+  void initializeAdminBrowserQueue();
+  void initializeAdminOperatorReviews();
   initializeAdminCaseTools();
   initializeAdminGmail();
   const load=async()=>{
