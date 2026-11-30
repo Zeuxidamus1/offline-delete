@@ -42,7 +42,13 @@ export function verifiedChallengeWindow(issuedAt,deadlineMinutes,now=Date.now())
   provider_deadline_at:new Date(deadline).toISOString()
  });
 }
-export function nextDashboardFollowup(now=Date.now()){
+export function nextDashboardFollowup(now=Date.now(),providerDeadline=null){
  if(!Number.isFinite(now)||now<0)return null;
- return new Date(now+DASHBOARD_FOLLOWUP_HOURS*60*60*1000).toISOString();
+ let next=now+DASHBOARD_FOLLOWUP_HOURS*60*60*1000;
+ if(providerDeadline){
+  const end=Date.parse(providerDeadline);
+  if(!Number.isFinite(end)||end<=now+60*60*1000)return null;
+  next=Math.min(next,end-60*60*1000);
+ }
+ return new Date(next).toISOString();
 }
