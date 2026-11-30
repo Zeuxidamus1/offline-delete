@@ -1,6 +1,7 @@
 import {createClient} from "npm:@supabase/supabase-js@2.119.2";
 import {safeProviderSourceUrl,reviewedRuleAllowsCustomerMethod,customerReadinessTransitionAllowed} from "../_shared/customer-verification-policy.js";
 import {challengeTiming,verifiedChallengeWindow,nextDashboardFollowup} from "../_shared/verification-reminder-policy.js";
+import {eligibleVerificationEmailKind,VERIFICATION_EMAIL_SUBJECT,VERIFICATION_EMAIL_TEXT} from "../_shared/verification-email-policy.js";
 
 // PrivacyDucks Phase 3A. Admin-reviewed rules and customer availability only.
 // This function NEVER starts a provider challenge, requests or forwards an OTP,
@@ -193,18 +194,11 @@ Deno.serve(async req=>{
    for(const item of items||[]){
     if(scanned>=30||sent+needsReview>=6)break;
     scanned++;
-    const timing=challengeTiming(item,now);
-    if(timing.provider_status!=="not_started"){skipped++;continue;}
-    const kind=item.state==="awaiting_customer"?"assignment":"followup";
-    const trigger=kind==="assignment"?Date.parse(item.requested_at||""):
-      Date.parse(item.dashboard_followup_at||"");
-    if(!Number.isFinite(trigger)||trigger>now){skipped++;continue;}
     const {data:pref,error:prefError}=await db.from("customer_verification_email_preferences")
      .select("enabled,consented_at").eq("user_id",item.user_id).maybeSingle();
-    if(prefError||!pref?.enabled){skipped++;continue;}
-    const consent=Date.parse(pref.consented_at||"");
-    // No retroactive notifications for an action created before the customer opted in.
-    if(!Number.isFinite(consent)||consent>trigger){skipped++;continue;}
+    if(prefError){needsReview++;continue;}
+    const kind=eligibleVerificationEmailKind(item,pref,now);
+    if(!kind){skipped++;continue;}
     const ctx=await jobContext(item.job_id);
     if(!ctx||ctx.job.user_id!==item.user_id||
        ctx.job.site_slug!==item.site_slug){skipped++;continue;}
@@ -231,20 +225,14 @@ Deno.serve(async req=>{
        .update({status:"needs_review",failure_kind:"consent_changed"}).eq("id",claim.id);
       skipped++;continue;
      }
-     const message="A PrivacyDucks verification task needs your attention. "+
-      "Please sign in to review it at https://privacyducks.com/managed.html. "+
-      "We will never ask you to reply with passwords, text-message codes, "+
-      "or identity documents. Manage notification preferences in your account. "+
-      "If the provider requires identity verification, use only its official website. "+
-      "Support: support@privacyducks.com";
      const resp=await fetch("https://api.resend.com/emails",{
       method:"POST",signal:AbortSignal.timeout(12000),
       headers:{"Authorization":"Bearer "+mailKey,
        "Content-Type":"application/json","Idempotency-Key":"pd-verification-"+key},
       body:JSON.stringify({
        from,to:[target],
-       subject:"PrivacyDucks: Verification task needs your attention",
-       text:message
+       subject:VERIFICATION_EMAIL_SUBJECT,
+       text:VERIFICATION_EMAIL_TEXT
       })
      });
      const receipt=resp.ok?await resp.json().catch(()=>null):null;
