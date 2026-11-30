@@ -1,0 +1,52 @@
+name: Customer verification center safety and build
+on:
+  pull_request:
+    paths:
+      - 'supabase/functions/verification-center/**'
+      - 'supabase/functions/_shared/customer-verification-policy.js'
+      - 'supabase/migrations/*provider_verification_rules*.sql'
+      - 'test/customer-verification-center.test.js'
+      - 'pages/auth.js'
+      - 'build-pages.mjs'
+      - '.github/workflows/customer-verification-center.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SUPABASE_URL: https://plapeurvvjezzdeoyxmu.supabase.co
+      SUPABASE_PUBLISHABLE_KEY: sb_publishable_preview_only_no_live_connection
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Test every project workflow with fictional data only
+        run: npm test
+      - name: Validate browser code and Edge TypeScript syntax
+        run: |
+          node --check pages/auth.js
+          node --check supabase/functions/_shared/customer-verification-policy.js
+          node --check build-pages.mjs
+          node --input-type=commonjs -e "const fs=require('node:fs');const esbuild=require('esbuild');esbuild.transformSync(fs.readFileSync('supabase/functions/verification-center/index.ts','utf8'),{loader:'ts',target:'esnext'});"
+      - name: Build isolated website preview (not production)
+        run: node build-pages.mjs
+      - name: Confirm private verification center placement
+        run: |
+          node --input-type=module -e "
+          import fs from 'node:fs';
+          const admin=fs.readFileSync('pages-dist/admin.html','utf8');
+          const managed=fs.readFileSync('pages-dist/managed.html','utf8');
+          const home=fs.readFileSync('pages-dist/home.html','utf8');
+          const bundle=fs.readFileSync('pages-dist/account-password.js','utf8');
+          if(!managed.includes('id=\"customer-verification-center\"'))process.exit(1);
+          if(!admin.includes('id=\"admin-verification-rules\"'))process.exit(1);
+          if(!admin.includes('id=\"admin-verification-assign\"'))process.exit(1);
+          if(home.includes('customer-verification-center'))process.exit(1);
+          if(!bundle.includes('verification-center'))process.exit(1);
+          "

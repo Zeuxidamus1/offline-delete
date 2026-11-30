@@ -1257,7 +1257,106 @@ async function initializeSubscriptionFulfillmentPanel(membership) {
   await refresh();
 }
 
+
+function initializeCustomerVerificationCenter() {
+ const root=document.getElementById('customer-verification-items');
+ const feedback=document.getElementById('customer-verification-feedback');
+ const refresh=document.getElementById('customer-verification-refresh');
+ if(!root||!feedback||!refresh||refresh.dataset.initialized)return;
+ refresh.dataset.initialized='true';
+ let busy=false;
+ const actionLabels={
+  customer_email:'Email confirmation',sms:'SMS verification',
+  captcha:'Human challenge / CAPTCHA',identity:'Identity check',
+  phone_call:'Phone verification',other:'Provider verification'
+ };
+ const stateLabels={
+  awaiting_customer:'Your response is needed',
+  postponed:'Waiting until you are available',
+  ready_for_operator:'You are available; operator action pending',
+  expired:'Verification window expired',closed:'Review closed'
+ };
+ const call=async body=>{
+  const {data,error}=await withTimeout(supabase.functions.invoke('verification-center',{
+   method:'POST',body}),20000).catch(()=>({data:null,error:true}));
+  if(error||data?.error)throw new Error(data?.error||'Verification service unavailable.');
+  return data;
+ };
+ const load=async()=>{
+  if(busy)return;
+  busy=true;refresh.disabled=true;
+  feedback.textContent='Checking your actual authorized verification requests…';
+  try{
+   const data=await call({action:'customer_list'});
+   const rows=Array.isArray(data.actions)?data.actions:[];
+   root.replaceChildren();
+   if(!rows.length){
+    const notice=document.createElement('p');notice.className='app-hint';
+    notice.textContent='No verification requests require your attention right now.';
+    root.append(notice);
+   }
+   for(const item of rows){
+    const card=document.createElement('div');card.className='admin-task-entry';
+    const title=document.createElement('strong');
+    title.textContent=item.provider+' · '+(item.case_number||'Your case');
+    const meta=document.createElement('p');meta.className='app-hint';
+    meta.textContent=(actionLabels[item.verification_method]||'Verification')+
+     ' · '+(stateLabels[item.state]||'Review required');
+    const note=document.createElement('p');note.className='app-hint';
+    note.textContent='A readiness response only tells our administrator when you are available. It does not send an SMS, start a challenge, submit an opt-out, or confirm removal.';
+    card.append(title,meta,note);
+    if(item.provider_deadline_at){
+     const deadline=document.createElement('p');deadline.className='app-hint';
+     deadline.textContent='Provider deadline: '+new Date(item.provider_deadline_at).toLocaleString()+
+      '. A missed deadline may require a new verification attempt.';
+     card.append(deadline);
+    }
+    if(['awaiting_customer','postponed'].includes(item.state)){
+     const ready=document.createElement('button');ready.type='button';
+     ready.className='listing-secondary';ready.textContent="I'm Ready";
+     const later=document.createElement('button');later.type='button';
+     later.className='listing-secondary';later.textContent='Remind Me Later';
+     const buttons=document.createElement('div');buttons.className='billing-actions';
+     buttons.style.cssText='display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem';
+     buttons.append(ready);
+     if(item.state==='awaiting_customer')buttons.append(later);
+     const send=async action=>{
+      if(busy)return;
+      busy=true;ready.disabled=true;later.disabled=true;
+      feedback.textContent='Recording your preference…';
+      try{
+       await call({action,action_id:item.id,expected_version:item.version});
+       feedback.textContent=action==='customer_ready'
+        ?'Availability recorded. A human administrator must coordinate the next step. No code was requested.'
+        :'Saved for later. Automatic reminders are not active; return here when available.';
+      }catch(error){
+       feedback.textContent=error?.message||'Could not save your preference.';
+      }finally{busy=false;await load();}
+     };
+     ready.addEventListener('click',()=>send('customer_ready'));
+     later.addEventListener('click',()=>send('customer_later'));
+     card.append(buttons);
+    }else if(item.state==='ready_for_operator'){
+     const waiting=document.createElement('p');waiting.className='app-hint';
+     waiting.textContent='Your availability is recorded. Wait for official provider instructions. No verification has started yet.';
+     card.append(waiting);
+    }
+    root.append(card);
+   }
+   if(!rows.length)feedback.textContent='Nothing you need to verify right now.';
+   else feedback.textContent=rows.filter(x=>['awaiting_customer','postponed'].includes(x.state)).length+
+    ' verification request(s) awaiting your availability. No SMS or email was sent.';
+  }catch{
+   root.replaceChildren();
+   feedback.textContent='We could not retrieve verification requests. Refresh to retry.';
+  }finally{busy=false;refresh.disabled=false;}
+ };
+ refresh.addEventListener('click',load);
+ void load();
+}
+
 async function initializeManagedCases(user) {
+  initializeCustomerVerificationCenter();
   const [profiles,casesResponse,authorizationsResponse,sitesResponse]=await Promise.all([
     withTimeout(supabase.from('customer_profiles').select('first_name,last_name,consent_to_search,customer_number').eq('user_id',user.id).maybeSingle()),
     withTimeout(supabase.from('removal_cases').select('id,case_number,service_type,status,payment_status,price_cents,authorization_id,created_at,paid_at').eq('user_id',user.id).order('created_at',{ascending:false})),
@@ -2544,6 +2643,272 @@ async function initializeAdminBrowserQueue() {
   await load();
 }
 
+function initializeAdminVerificationCenter(){
+ const rulesList=document.getElementById('admin-verification-rules-list');
+ const rulesFeedback=document.getElementById('admin-verification-rules-feedback');
+ const rulesRefresh=document.getElementById('admin-verification-rules-refresh');
+ const jobSelect=document.getElementById('admin-verification-job');
+ const methodSelect=document.getElementById('admin-verification-method');
+ const confirmed=document.getElementById('admin-verification-confirm');
+ const assign=document.getElementById('admin-verification-assign-button');
+ const assignRefresh=document.getElementById('admin-verification-assign-refresh');
+ const assignFeedback=document.getElementById('admin-verification-assign-feedback');
+ const activeList=document.getElementById('admin-verification-active-list');
+ if(!rulesList||!rulesFeedback||!rulesRefresh||!jobSelect||!methodSelect||
+    !confirmed||!assign||!assignRefresh||!assignFeedback||!activeList||
+    rulesRefresh.dataset.initialized)return;
+ rulesRefresh.dataset.initialized='true';
+ const methodNames={
+  agent_email:'Agent email',customer_email:'Customer email',sms:'SMS',
+  captcha:'CAPTCHA / human check',identity:'Customer identity',
+  phone_call:'Phone call',other:'Other verified method'
+ };
+ const policyLabels={
+  agent_policy:[
+   ['unknown','Unknown'],['permitted','Permitted by provider'],
+   ['conditional','Conditional'],['not_permitted','Not permitted']
+  ],
+  retry_policy:[
+   ['unknown','Unknown'],['permitted','New attempt permitted'],
+   ['human_review','Human review required'],['prohibited','Do not retry']
+  ],
+  session_handoff:[
+   ['unknown','Unknown'],['permitted','Provider permits handoff'],
+   ['prohibited','Provider does not permit handoff']
+  ]
+ };
+ const statuses=[
+  ['needs_review','Research required'],['reviewed','Official source reviewed'],
+  ['blocked','Do not use']
+ ];
+ const customerMethods=['customer_email','sms','captcha','identity','phone_call','other'];
+ let rules=[],jobs=[],loading=false;
+ const call=async body=>{
+  const {data,error}=await withTimeout(supabase.functions.invoke('verification-center',{
+   method:'POST',body}),20000).catch(()=>({data:null,error:true}));
+  if(error||data?.error)throw new Error(data?.error||'Verification service unavailable.');
+  return data;
+ };
+ function makeSelect(choices,current,caption){
+  const select=document.createElement('select');
+  select.setAttribute('aria-label',caption);
+  for(const [value,label] of choices){
+   const option=document.createElement('option');option.value=value;
+   option.textContent=label;select.append(option);
+  }
+  select.value=current;
+  return select;
+ }
+ function labelled(name,control){
+  const label=document.createElement('label');
+  label.textContent=name+' ';label.append(control);return label;
+ }
+ function providerLink(url,label){
+  try{
+   const u=new URL(url);
+   if(u.protocol!=='https:')return null;
+   const link=document.createElement('a');link.href=u.href;
+   link.target='_blank';link.rel='noopener noreferrer';link.textContent=label;
+   return link;
+  }catch{return null;}
+ }
+ function renderRules(){
+  rulesList.replaceChildren();
+  const count=document.createElement('p');count.className='app-hint';
+  count.textContent=rules.filter(x=>x.rule_status==='reviewed').length+
+   ' reviewed · '+rules.filter(x=>x.rule_status==='needs_review').length+
+   ' requiring research · '+rules.length+' tracked.';
+  rulesList.append(count);
+  for(const rule of rules){
+   const details=document.createElement('details');details.className='admin-task-entry';
+   const summary=document.createElement('summary');
+   summary.textContent=rule.provider+' · '+
+    (rule.rule_status==='reviewed'?'Reviewed':rule.rule_status==='blocked'?'Blocked':'Needs research');
+   details.append(summary);
+   const info=document.createElement('p');info.className='app-hint';
+   info.textContent='Do not assume agent permission, challenge deadlines or resend rules without checking an official provider source.';
+   details.append(info);
+   const official=providerLink(rule.official_url,'Open current provider instructions');
+   if(official)details.append(official);
+   const form=document.createElement('div');form.className='billing-actions';
+   form.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:.7rem;margin:.7rem 0';
+   const state=makeSelect(statuses,rule.rule_status,'Review status');
+   form.append(labelled('Review status',state));
+   const selections={};
+   for(const key of ['agent_policy','retry_policy','session_handoff']){
+    selections[key]=makeSelect(policyLabels[key],rule[key],key.replaceAll('_',' '));
+    form.append(labelled(key.replaceAll('_',' '),selections[key]));
+   }
+   const deadline=document.createElement('input');deadline.type='number';
+   deadline.min='1';deadline.max='43200';deadline.step='1';deadline.placeholder='Unknown';
+   deadline.value=rule.deadline_minutes??'';
+   form.append(labelled('Verified link lifetime (minutes)',deadline));
+   const proof=document.createElement('input');proof.type='url';
+   proof.placeholder='https://provider.example/official-documentation';
+   proof.value=rule.reference_url||'';proof.style.width='100%';
+   form.append(labelled('Official evidence URL (same provider domain)',proof));
+   details.append(form);
+   const methodsLabel=document.createElement('p');methodsLabel.className='app-hint';
+   methodsLabel.textContent='Verification methods actually documented (select all confirmed):';
+   details.append(methodsLabel);
+   const checks=new Map(),checksBox=document.createElement('div');
+   checksBox.style.cssText='display:flex;flex-wrap:wrap;gap:.6rem';
+   for(const [value,label] of Object.entries(methodNames)){
+    const checkbox=document.createElement('input');checkbox.type='checkbox';
+    checkbox.checked=(rule.methods||[]).includes(value);
+    const container=document.createElement('label');
+    container.style.cssText='display:flex;gap:.3rem;align-items:center';
+    const span=document.createElement('span');span.textContent=label;
+    container.append(checkbox,span);checksBox.append(container);checks.set(value,checkbox);
+   }
+   details.append(checksBox);
+   const confirmLabel=document.createElement('label');
+   confirmLabel.style.cssText='display:flex;align-items:start;gap:.5rem;margin:.8rem 0';
+   const confirmation=document.createElement('input');confirmation.type='checkbox';
+   const copy=document.createElement('span');
+   copy.textContent='I checked this official provider source and these rules myself. This does not authorize unattended provider submissions.';
+   confirmLabel.append(confirmation,copy);details.append(confirmLabel);
+   const save=document.createElement('button');save.type='button';
+   save.className='listing-secondary';save.textContent='Save Provider Rules';
+   const message=document.createElement('p');message.className='app-hint';
+   save.addEventListener('click',async()=>{
+    if(loading)return;
+    if(state.value==='reviewed'&&!confirmation.checked){
+     message.textContent='Inspect the official provider instructions and confirm review first.';return;
+    }
+    const minutes=deadline.value.trim()?Number(deadline.value):null;
+    loading=true;save.disabled=true;
+    message.textContent='Validating provider research…';
+    try{
+     await call({
+      action:'admin_rule_save',site_slug:rule.site_slug,
+      expected_version:rule.version,rule_status:state.value,
+      methods:[...checks].filter(([,control])=>control.checked).map(([key])=>key),
+      agent_policy:selections.agent_policy.value,
+      retry_policy:selections.retry_policy.value,
+      session_handoff:selections.session_handoff.value,
+      deadline_minutes:minutes,reference_url:proof.value.trim()||null,
+      reviewed_official_source:confirmation.checked
+     });
+     message.textContent='Rule saved for internal human review. No provider request was sent.';
+    }catch(error){message.textContent=error?.message||'Rule could not be saved.';}
+    finally{loading=false;save.disabled=false;await loadRules();}
+   });
+   details.append(save,message);
+   rulesList.append(details);
+  }
+ }
+ async function loadRules(){
+  rulesRefresh.disabled=true;rulesFeedback.textContent='Reading private provider rules…';
+  try{
+   const data=await call({action:'admin_rules'});
+   rules=Array.isArray(data.rules)?data.rules:[];
+   renderRules();
+   rulesFeedback.textContent='Rules are guidance only. Provider automation is disabled.';
+  }catch{
+   rulesList.replaceChildren();
+   rulesFeedback.textContent='Provider rules unavailable. Refresh and try again.';
+  }finally{rulesRefresh.disabled=false;updateMethods();}
+ }
+ function updateMethods(){
+  const previousMethod=methodSelect.value;
+  methodSelect.replaceChildren();
+  const item=jobs.find(x=>x.job_id===jobSelect.value);
+  const rule=rules.find(x=>x.site_slug===item?.site_slug&&x.rule_status==='reviewed');
+  const available=rule?(rule.methods||[]).filter(x=>customerMethods.includes(x)):[];
+  const blank=document.createElement('option');blank.value='';
+  blank.textContent=available.length?'Select verification method':'No reviewed customer method';
+  methodSelect.append(blank);
+  for(const name of available){
+   const option=document.createElement('option');
+   option.value=name;option.textContent=methodNames[name]||name;
+   methodSelect.append(option);
+  }
+  methodSelect.value=available.includes(previousMethod)?previousMethod:'';
+  assign.disabled=!jobSelect.value||!methodSelect.value||!confirmed.checked||loading;
+ }
+ function renderActions(rows){
+  activeList.replaceChildren();
+  if(!rows.length){
+   const empty=document.createElement('p');empty.className='app-hint';
+   empty.textContent='No customer verification requests assigned.';activeList.append(empty);
+  }
+  const providerName=new Map(rules.map(r=>[r.site_slug,r.provider]));
+  for(const item of rows){
+   const card=document.createElement('div');card.className='admin-task-entry';
+   const heading=document.createElement('strong');
+   heading.textContent=(providerName.get(item.site_slug)||item.site_slug)+
+    ' · '+(methodNames[item.verification_method]||'Verification');
+   const meta=document.createElement('p');meta.className='app-hint';
+   meta.textContent='Status: '+item.state.replaceAll('_',' ')+
+    ' · This does not confirm provider submission.';
+   card.append(heading,meta);
+   if(!['closed','expired'].includes(item.state)){
+    const controls=document.createElement('div');controls.className='billing-actions';
+    controls.style.cssText='display:flex;flex-wrap:wrap;gap:.5rem';
+    for(const [value,title] of [['closed','Close internal review'],['expired','Mark request expired']]){
+     const button=document.createElement('button');button.type='button';
+     button.className='listing-secondary';button.textContent=title;
+     button.addEventListener('click',async()=>{
+      if(loading||!window.confirm('Change only this internal verification readiness status? No provider action will occur.'))return;
+      loading=true;button.disabled=true;
+      try{
+       await call({action:'admin_close',action_id:item.id,
+        expected_version:item.version,state:value});
+       assignFeedback.textContent='Internal review updated. No removal was submitted.';
+      }catch(error){assignFeedback.textContent=error?.message||'Unable to save review.';}
+      finally{loading=false;await loadJobs();}
+     });
+     controls.append(button);
+    }
+    card.append(controls);
+   }
+   activeList.append(card);
+  }
+ }
+ async function loadJobs(){
+  assignRefresh.disabled=true;assignFeedback.textContent='Checking actual paid authorized cases…';
+  try{
+   const data=await call({action:'admin_actions'});
+   jobs=Array.isArray(data.eligible_jobs)?data.eligible_jobs:[];
+   const actions=Array.isArray(data.actions)?data.actions:[];
+   jobSelect.replaceChildren();
+   const option=document.createElement('option');option.value='';
+   option.textContent=jobs.length?'Select eligible case':'No eligible paid cases';
+   jobSelect.append(option);
+   for(const j of jobs){
+    const entry=document.createElement('option');entry.value=j.job_id;
+    entry.textContent=(j.case_number||'Case')+' · '+j.provider;
+    jobSelect.append(entry);
+   }
+   renderActions(actions);
+   assignFeedback.textContent=jobs.length?
+    'Choose the exact case and approved provider rule before assignment.':
+    'No verified, authorized paid browser jobs are available for assignment.';
+  }catch{
+   jobs=[];jobSelect.replaceChildren();activeList.replaceChildren();
+   assignFeedback.textContent='Could not load assignments. No provider action occurred.';
+  }finally{assignRefresh.disabled=false;confirmed.checked=false;updateMethods();}
+ }
+ assign.addEventListener('click',async()=>{
+  if(loading||assign.disabled)return;
+  loading=true;assign.disabled=true;
+  assignFeedback.textContent='Checking consent, customer job and reviewed provider rules…';
+  try{
+   await call({action:'admin_assign',job_id:jobSelect.value,
+    verification_method:methodSelect.value,confirmed_customer_case:confirmed.checked});
+   assignFeedback.textContent='Customer verification assigned for human readiness only. No message or code was sent.';
+  }catch(error){assignFeedback.textContent=error?.message||'Assignment failed.';}
+  finally{loading=false;await loadJobs();}
+ });
+ jobSelect.addEventListener('change',()=>{confirmed.checked=false;methodSelect.value='';updateMethods();});
+ methodSelect.addEventListener('change',updateMethods);
+ confirmed.addEventListener('change',updateMethods);
+ rulesRefresh.addEventListener('click',loadRules);
+ assignRefresh.addEventListener('click',loadJobs);
+ void Promise.all([loadRules(),loadJobs()]);
+}
+
 async function initializeAdminOperatorReviews() {
  const root=document.getElementById('admin-operator-items');
  const feedback=document.getElementById('admin-operator-feedback');
@@ -2705,6 +3070,7 @@ async function initializeAdminOperations(user) {
   initializeAdminCaseTools();
   initializeAdminGmail();
   initializeAdminGmailVerification();
+  initializeAdminVerificationCenter();
   const load=async()=>{
     const {data,error}=await supabase.functions.invoke('case-admin',{method:'POST',body:{action:'list'}});
     if(error||!data){if(access)access.textContent='Could not load administrator queue.';return;}
