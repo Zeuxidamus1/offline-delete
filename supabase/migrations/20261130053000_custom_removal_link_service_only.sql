@@ -27,7 +27,7 @@ begin
  join public.customer_authorizations a
    on a.id=r.authorization_id and a.user_id=r.user_id
  where r.id=p_case_id and r.user_id=p_user_id
- for share of r;
+ for share of r, a;
  if not found or c.payment_status <> 'paid' or
     c.status not in ('paid','active') or c.revoked_at is not null or
     c.signed_at is null then
