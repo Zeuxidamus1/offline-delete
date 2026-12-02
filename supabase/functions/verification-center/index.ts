@@ -177,6 +177,7 @@ Deno.serve(async req=>{
     email_sent:false,preference_saved:true});
   }
   if(action==="admin_send_due_verification_emails"){
+   if(Deno.env.get("VERIFICATION_REMINDER_WORKER_ENABLED")==="true")return respond({error:"Scheduled reminders are active; manual dispatch is disabled"},409);
    if(body.confirm_send_due!==true)return respond({error:"Confirm the administrator reminder run"},400);
    const mailKey=Deno.env.get("RESEND_API_KEY")||"";
    const from=Deno.env.get("PRIVACYDUCKS_ALERT_FROM")||"";
