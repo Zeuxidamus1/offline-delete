@@ -35,3 +35,19 @@ revoke all on function public.validate_support_ticket_case() from public,anon,au
 grant execute on function public.validate_support_ticket_case() to service_role;
 create trigger support_ticket_case_owner before insert or update of user_id,legacy_case_id,subscription_case_id
 on public.support_tickets for each row execute function public.validate_support_ticket_case();
+
+-- Bound new intake per account, serialized so concurrent submissions cannot
+-- bypass the rate limit. No automatic email or external side effects.
+create function public.limit_support_ticket_intake() returns trigger
+language plpgsql security invoker set search_path='' as $$
+begin
+ perform pg_catalog.pg_advisory_xact_lock(71914,pg_catalog.hashtext(new.user_id::text));
+ if (select count(*) from public.support_tickets t where t.user_id=new.user_id and t.created_at>=now()-interval '24 hours')>=5 then
+  raise exception 'Ticket limit reached';
+ end if;
+ return new;
+end; $$;
+revoke all on function public.limit_support_ticket_intake() from public,anon,authenticated;
+grant execute on function public.limit_support_ticket_intake() to service_role;
+create trigger support_ticket_intake_limit before insert on public.support_tickets
+for each row execute function public.limit_support_ticket_intake();
