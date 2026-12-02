@@ -35,7 +35,7 @@ test("fixture prepares only permitted fields; live host and missing approval blo
 });
 test("scheduler excludes live challenges, expired actions, opt-outs and uncertain attempts",()=>{
  const actions=[{id:"a",user_id:"u",version:1,state:"awaiting_customer",requested_at:past},
- {id:"b",user_id:"v",version:1,state:"postponed",dashboard_followup_at:past,provider_challenge_started_at:past,provider_deadline_at:past},
+ {id:"b",user_id:"v",version:1,state:"postponed",dashboard_followup_at:past,provider_challenge_started_at:past,provider_deadline_at:"2026-12-01T01:00:00Z"},
  {id:"c",user_id:"w",version:1,state:"awaiting_customer",requested_at:past},
  {id:"d",user_id:"x",version:1,state:"awaiting_customer",requested_at:past}];
  const preferences=[{user_id:"u",enabled:true,consented_at:past},{user_id:"v",enabled:true,consented_at:past},{user_id:"w",enabled:false,consented_at:past},{user_id:"x",enabled:true,consented_at:past}];

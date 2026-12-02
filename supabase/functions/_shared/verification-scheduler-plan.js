@@ -12,7 +12,7 @@ export function verificationSchedulePlan({actions=[],preferences=[],deliveries=[
   if(!a.id||!a.user_id||!Number.isInteger(a.version)||!["awaiting_customer","postponed","ready_for_operator"].includes(a.state))continue;
   const end=time(a.provider_deadline_at),started=time(a.provider_challenge_started_at);
   if(Number.isFinite(started)){
-   if(Number.isFinite(end)&&end<=now)expired.push({id:a.id,version:a.version});
+   if(Number.isFinite(end)&&end>started&&end-started<=43200*60000&&end<=now)expired.push({id:a.id,version:a.version});
    continue; // Never email a live or unknown-length provider challenge.
   }
   if(a.provider_challenge_started_at||a.provider_deadline_at||a.state==="ready_for_operator")continue;
