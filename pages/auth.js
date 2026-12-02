@@ -1710,13 +1710,13 @@ async function initializeManagedCases(user) {
         button.disabled=false;return;
       }
       try{
-        const {error}=await withTimeout(supabase.rpc('submit_custom_removal_link',{
-          p_case_id:customCase.value,
-          p_listing_url:u.href,
-          p_site_name:document.getElementById('custom-site-name').value.trim(),
-          p_customer_note:document.getElementById('custom-link-note').value.trim()||null
-        }));
-        if(error)throw error;
+        const {data,error}=await withTimeout(supabase.functions.invoke('custom-removal-link',{body:{
+          case_id:customCase.value,
+          listing_url:u.href,
+          site_name:document.getElementById('custom-site-name').value.trim(),
+          customer_note:document.getElementById('custom-link-note').value.trim()||null
+        }}));
+        if(error||data?.accepted!==true)throw Error('Could not submit this link. Check your active paid authorization and try again.');
         if(customFeedback)customFeedback.textContent='Link received for review. No removal request has been sent yet.';
         window.location.reload();
       }catch(error){
