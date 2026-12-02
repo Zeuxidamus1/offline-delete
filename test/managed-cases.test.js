@@ -149,7 +149,11 @@ test('custom removals have customer intake, paid authorization and admin review'
  for(const id of ['custom-removal-form','custom-case-select','custom-removal-list','admin-custom-list']){
   assert.ok(html.includes(id),id);
  }
- assert.ok(ui.includes("submit_custom_removal_link"));
+ assert.ok(ui.includes("supabase.functions.invoke('custom-removal-link'"));
+ assert.ok(!ui.includes("supabase.rpc('submit_custom_removal_link'"));
+ const intake=read('supabase/functions/custom-removal-link/index.ts');
+ assert.ok(intake.includes('auth.auth.getUser(token)'));
+ assert.ok(intake.includes('p_user_id:user.id'));
  assert.ok(ui.includes("custom_removal_requests"));
  assert.ok(ui.includes("update_custom_request"));
  assert.ok(ui.includes("verification_reference"));
