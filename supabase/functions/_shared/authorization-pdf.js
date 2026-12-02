@@ -43,7 +43,7 @@ export function authorizationPdfModel({authorization,caseRecord,verifiedUserId,p
 // or external services. Do not automatically send the output to a provider.
 export function renderAuthorizationPdf(input){
  const m=authorizationPdfModel(input);
- const lines=[m.title,"Provider: "+m.provider,"","Electronically signed name: "+m.signedName,
+ const lines=[m.title,"Provider: "+m.provider,"",...wrap("Electronically signed name: "+m.signedName),
   "Signed at (UTC): "+m.signedAt,"Consent version: "+m.version,"","Recorded authorization:",
   ...wrap(m.consentText),"",...wrap(m.note)];
  const commands=lines.flatMap((l,i)=>[i===0?"/F1 15 Tf":"/F1 10 Tf",
@@ -52,7 +52,7 @@ export function renderAuthorizationPdf(input){
  const objects=["<< /Type /Catalog /Pages 2 0 R >>",
   "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
   "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-  "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+  "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>",
   "<< /Length "+textEncoder.encode(stream).length+" >>\nstream\n"+stream+"endstream"];
  let pdf="%PDF-1.4\n";const offsets=[0];
  objects.forEach((body,i)=>{offsets.push(textEncoder.encode(pdf).length);pdf+=(i+1)+" 0 obj\n"+body+"\nendobj\n";});
