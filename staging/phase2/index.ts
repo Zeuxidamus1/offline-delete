@@ -33,11 +33,30 @@ Deno.serve(async req=>{
  if(Number(req.headers.get("content-length")||0)>2048)return reply({error:"Invalid request"},413);
  const raw=await req.text();if(raw.length>2048)return reply({error:"Invalid request"},413);
  let body:any;try{body=JSON.parse(raw)}catch{return reply({error:"Invalid request"},400)}
- if(!["sign","pdf"].includes(body?.action))return reply({error:"Unknown action"},400);
+ if(!["sign","pdf","submit_custom","list_custom"].includes(body?.action))return reply({error:"Unknown action"},400);
  const res=await fetch("https://api.stripe.com/v1/subscriptions/"+encodeURIComponent(m.stripe_subscription_id)+"?expand%5B%5D=latest_invoice",{headers:{Authorization:"Bearer "+key,"Stripe-Version":"2025-02-24.acacia"},signal:AbortSignal.timeout(10000)});
  if(!res.ok)return reply({error:"Stripe verification unavailable"},503);
  const s=await res.json();
  if(s.livemode!==false||s.id!==m.stripe_subscription_id||s.status!=="active"||s.customer!==m.stripe_customer_id||s.metadata?.user_id!==user.id||s.metadata?.plan_code!==m.plan_code||s.latest_invoice?.paid!==true||s.latest_invoice?.status!=="paid"||s.items?.data?.length!==1||s.items.data[0]?.quantity!==1||s.items.data[0]?.price?.id!==Deno.env.get(plan==="plus_monthly"?"STRIPE_PLUS_MONTHLY_PRICE_ID":"STRIPE_BASIC_MONTHLY_PRICE_ID"))return reply({error:"Verified sandbox payment required"},403);
+ if(body.action==="list_custom"||body.action==="submit_custom"){
+  if(plan!=="plus_monthly")return reply({error:"Plus membership is required"},403);
+  const c=cr.data,a=ar.data;
+  if(!c||!a||a.revoked_at||c.authorization_id!==a.id||c.status!=="active")return reply({error:"Active authorized case required"},409);
+  if(body.action==="list_custom"){
+   const q=await db.from("subscription_custom_requests").select("listing_url,site_name,status,created_at").eq("case_id",c.id).eq("user_id",user.id).order("created_at",{ascending:false}).limit(200);
+   return q.error?reply({error:"Custom requests unavailable"},503):reply({sandbox:true,requests:q.data||[]});
+  }
+  if(typeof body.listing_url!=="string"||!/^https:\/\/custom\.example\.invalid\/listing\/[a-z0-9-]{1,64}$/.test(body.listing_url))return reply({error:"Use a fictional custom.example.invalid listing URL only"},400);
+  const start=Number(s.current_period_start||s.items?.data?.[0]?.current_period_start),end=Number(s.current_period_end||s.items?.data?.[0]?.current_period_end),now=Math.floor(Date.now()/1000);
+  if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<=0||end<=start||now<start||now>=end)return reply({error:"Cannot verify current billing period"},503);
+  const period=new Date(start*1000).toISOString();
+  for(let slot=1;slot<=5;slot++){
+   const q=await db.from("subscription_custom_requests").insert({case_id:c.id,user_id:user.id,listing_url:body.listing_url,site_name:"Fictional Custom Directory",billing_period_start:period,slot,status:"review_needed"});
+   if(!q.error)return reply({sandbox:true,accepted:true,status:"review_needed"});
+   if(q.error.code!=="23505")return reply({error:"Could not save fictional request"},503);
+  }
+  return reply({error:"Duplicate listing or five-review billing-period limit reached"},409);
+ }
  if(body.action==="sign"){
   if(typeof body.signed_name!=="string"||body.signed_name.length>150||body.consent_accepted!==true||body.consent_version!=="subscription-removal-v1")return reply({error:"Explicit simulated consent required"},400);
   const result=await db.rpc("staging_phase2_sign",{p_user_id:user.id,p_membership_id:m.id,p_signed_name:body.signed_name,p_consent_version:body.consent_version,p_accepted:true});
