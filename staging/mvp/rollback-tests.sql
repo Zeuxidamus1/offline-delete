@@ -1,0 +1,35 @@
+begin;
+set local role service_role;
+do $test$
+declare u uuid;m uuid;c uuid;t uuid;cn text;v jsonb;r jsonb;ticket uuid;
+begin
+ select user_id into strict u from public.staging_phase2_allowed_users;
+ select id into strict m from public.customer_memberships where user_id=u and status='active';
+ perform public.staging_phase2_sign(u,m,'Fictional Basic','subscription-removal-v1',true);
+ select id,case_number into strict c,cn from public.subscription_cases where membership_id=m;
+ select id into strict t from public.subscription_site_tasks where case_id=c and site_slug='fixture-alpha';
+ perform public.staging_control_action(gen_random_uuid(),'activate_case',c,'awaiting_review');
+ perform public.staging_control_action(gen_random_uuid(),'approve_task',t,'research_needed');
+ perform public.staging_verification_action(t,null,'assign',now()+interval '10 minutes');
+ begin perform public.staging_verification_action(t,null,'resume');raise exception 'TEST_FAIL';exception when raise_exception then if sqlerrm<>'Verification transition unavailable' then raise;end if;end;
+ perform public.staging_verification_action(t,u,'ready');
+ begin perform public.staging_verification_action(t,u,'resume');raise exception 'TEST_FAIL';exception when raise_exception then if sqlerrm<>'Operator context required' then raise;end if;end;
+ v:=public.staging_verification_action(t,null,'resume');
+ if v->>'status'<>'operator_reviewed' or (select status from public.subscription_site_tasks where id=t)<>'ready_to_send' then raise exception 'Handoff failed';end if;
+ if exists(select 1 from public.subscription_site_tasks where id=t and (provider_reference is not null or verification_reference is not null)) then raise exception 'False evidence';end if;
+ perform public.staging_control_action(gen_random_uuid(),'simulate_receipt',t,'ready_to_send');
+ r:=public.staging_ingest_fixture_email('fixture:mvp-receipt','receipts@alpha.example.invalid','Privacy Ducks case '||cn||' receipt');
+ if r->>'status'<>'matched_review' or (select status from public.subscription_site_tasks where id=t)<>'submitted' then raise exception 'Email handoff failed';end if;
+ perform public.staging_control_action(gen_random_uuid(),'simulate_absence',t,'submitted');
+ perform public.staging_record_observation(t,'fixture:mvp-recheck','present','fixture:mvp-monitor',now()-interval '1 minute');
+ if (public.staging_control_queue()->'alerts'->0->>'status')<>'unreviewed' then raise exception 'Reappearance not visible';end if;
+ insert into public.support_tickets(user_id,subscription_case_id,category,subject,message) values(u,c,'removal','Fictional support','Synthetic question only') returning id into ticket;
+ perform public.staging_control_action(gen_random_uuid(),'reply_ticket',ticket,'open','Fictional response');
+ perform public.staging_control_action(gen_random_uuid(),'close_ticket',ticket,'waiting_customer');
+ r:=public.staging_account_export(u);
+ if jsonb_array_length(r->'tasks')<>2 or r->'tickets'->0->>'status'<>'closed' then raise exception 'Account export mismatch';end if;
+ update public.subscription_authorizations set revoked_at=now() where membership_id=m;
+ begin perform public.staging_record_observation(t,'fixture:mvp-revoked','present','fixture:blocked',now());raise exception 'TEST_FAIL';exception when raise_exception then if sqlerrm<>'Eligible fictional task required' then raise;end if;end;
+end;$test$;
+reset role;rollback;
+select 'PASS: single transaction paid Basic to authorization, activation, approval, verification assignment/readiness/operator handoff, simulated submission, receipt matching, independent simulated removal, reappearance, ticket reply/close, export and revocation; no persistent customer changes' as result;

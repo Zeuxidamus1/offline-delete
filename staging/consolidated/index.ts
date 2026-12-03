@@ -52,7 +52,7 @@ Deno.serve(async req=>{
   if(!price)return reply({error:"Test price unavailable"},503);
   return reply(reconcilePreview(local,sub,price));
  }
- if(["assign","expire","cancel"].includes(x.action)&&typeof x.task_id==="string"&&uuid.test(x.task_id)){
+ if(["assign","expire","cancel","resume"].includes(x.action)&&typeof x.task_id==="string"&&uuid.test(x.task_id)){
   if(x.action==="assign"&&(!Number.isInteger(x.minutes)||x.minutes<1||x.minutes>60))return reply({error:"Select 1–60 simulated minutes"},400);
   return send("staging_verification_action",{p_task:x.task_id,p_user:null,p_action:x.action,p_deadline:x.action==="assign"?new Date(Date.now()+x.minutes*60000).toISOString():null});
  }
