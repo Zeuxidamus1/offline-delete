@@ -37,7 +37,10 @@ Deno.serve(async req=>{
  if(x.action==="queue")return send("staging_lifecycle_queue");
  if(x.action==="fixture_email"){
   let envelope;try{envelope=parseSyntheticEnvelope(x.envelope)}catch{return reply({error:"Invalid synthetic envelope"},400);}
-  return send("staging_ingest_fixture_email",envelope);
+  const r=await db.rpc("staging_ingest_fixture_email",envelope);
+  if(r.error)return reply({error:"Receipt intake blocked"},409);
+  if(!r.data||!["matched_review","quarantined"].includes(r.data.status))return reply({error:"Receipt result unavailable; refresh before retrying"},503);
+  return reply({...r.data,sandbox:true});
  }
  if(x.action==="billing_reconciliation"){
   const key=Deno.env.get("STRIPE_SECRET_KEY")||"";

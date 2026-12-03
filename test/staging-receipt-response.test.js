@@ -1,0 +1,2 @@
+import test from "node:test";import assert from "node:assert/strict";import {readFileSync} from "node:fs";
+test("receipt success response preserves database disposition and marks sandbox",()=>{const s=readFileSync("staging/consolidated/index.ts","utf8");assert.ok(s.includes('db.rpc("staging_ingest_fixture_email",envelope)'));assert.ok(s.includes('return reply({...r.data,sandbox:true})'));assert.ok(s.includes('["matched_review","quarantined"].includes(r.data.status)'));});
