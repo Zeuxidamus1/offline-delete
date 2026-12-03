@@ -1,0 +1,37 @@
+begin;
+set local role service_role;
+do $test$
+declare u uuid;m uuid;c uuid;t uuid;t2 uuid;ticket uuid;obs uuid;k uuid:=gen_random_uuid();r jsonb;q jsonb;
+begin
+ select user_id into strict u from public.staging_phase2_allowed_users;
+ select id into strict m from public.customer_memberships where user_id=u and status='active';
+ perform public.staging_phase2_sign(u,m,'Fictional Basic','subscription-removal-v1',true);
+ select id into strict c from public.subscription_cases where membership_id=m;
+ select id into strict t from public.subscription_site_tasks where case_id=c and site_slug='fixture-alpha';
+ select id into strict t2 from public.subscription_site_tasks where case_id=c and site_slug='fixture-beta';
+ begin perform public.staging_control_action(gen_random_uuid(),'approve_task',t,'research_needed');raise exception 'TEST_FAIL';exception when raise_exception then if sqlerrm<>'Activate case first' then raise;end if;end;
+ perform public.staging_control_action(k,'activate_case',c,'awaiting_review');
+ r:=public.staging_control_action(k,'activate_case',c,'awaiting_review');
+ if r->>'duplicate'<>'true' then raise exception 'Replay failed';end if;
+ begin perform public.staging_control_action(k,'approve_task',t,'research_needed');raise exception 'TEST_FAIL';exception when raise_exception then if sqlerrm<>'Request already used' then raise;end if;end;
+ begin perform public.staging_control_action(gen_random_uuid(),'simulate_absence',t,'research_needed');raise exception 'TEST_FAIL';exception when raise_exception then if sqlerrm<>'Transition unavailable' then raise;end if;end;
+ perform public.staging_control_action(gen_random_uuid(),'approve_task',t,'research_needed');
+ begin perform public.staging_control_action(gen_random_uuid(),'approve_task',t,'research_needed');raise exception 'TEST_FAIL';exception when raise_exception then if sqlerrm<>'Task unavailable or stale' then raise;end if;end;
+ perform public.staging_control_action(gen_random_uuid(),'simulate_receipt',t,'ready_to_send');
+ perform public.staging_control_action(gen_random_uuid(),'simulate_absence',t,'submitted');
+ if not exists(select 1 from public.subscription_site_tasks where id=t and status='verified_removed' and provider_reference like 'fixture:receipt:%' and verification_reference like 'fixture:absence:%') then raise exception 'Proof missing';end if;
+ perform public.staging_record_observation(t,'fixture:control-present','present','fixture:monitor-proof',now()-interval '1 hour');
+ select id into strict obs from public.staging_monitor_observations where task_id=t and observation_key='fixture:control-present';
+ perform public.staging_control_action(gen_random_uuid(),'acknowledge_observation',obs,'unreviewed');
+ if (select status from public.subscription_site_tasks where id=t)<>'verified_removed' then raise exception 'Acknowledgment altered proof';end if;
+ insert into public.support_tickets(user_id,subscription_case_id,category,subject,message) values(u,c,'removal','Synthetic question','Fictional ticket for testing') returning id into ticket;
+ perform public.staging_control_action(gen_random_uuid(),'reply_ticket',ticket,'open','Fictional operator response');
+ perform public.staging_control_action(gen_random_uuid(),'close_ticket',ticket,'waiting_customer');
+ q:=public.staging_control_queue();
+ if jsonb_array_length(q->'inbox')<>2 or q->'alerts'->0->>'status'<>'acknowledged_for_manual_review' or q->'tickets'->0->>'status'<>'closed' or jsonb_array_length(q->'audit')<>7 then raise exception 'Queue reconciliation failed';end if;
+ update public.subscription_authorizations set revoked_at=now() where membership_id=m;
+ begin perform public.staging_control_action(gen_random_uuid(),'approve_task',t2,'research_needed');raise exception 'TEST_FAIL';exception when raise_exception then if sqlerrm<>'Eligible authorized fictional membership required' then raise;end if;end;
+ if has_function_privilege('anon','public.staging_control_action(uuid,text,uuid,text,text)','execute') or has_function_privilege('authenticated','public.staging_control_queue()','execute') then raise exception 'Browser privilege';end if;
+end;$test$;
+reset role;rollback;
+select 'PASS: activation gate, idempotency, conflicting request, invalid transition, stale state, receipt and verification, reappearance acknowledgment, support reply/close, queue reconciliation, revoked authorization, browser permissions' as result;
