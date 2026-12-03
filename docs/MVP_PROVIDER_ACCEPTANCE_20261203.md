@@ -1,0 +1,27 @@
+# MVP provider acceptance review — 2026-12-03
+No real searches, submissions, identities or provider approvals. This is a source-checked operating procedure for supervised pilots, not advertised coverage.
+## Prioritize
+1. PeopleSearchUSA — official removal form directly inspected. Select Remove My Information, not only privacy choices. Verify exact subject, confirm documented signed permission, provide required name, birth date, city, ZIP and state; use agent-owned confirmation inbox, signed PDF <=10 MB. Human completes any required challenge. Submit only in an approved real pilot. Link confirmation is required before suppression. Provider states acknowledgement within 10 business days and completion within 45 calendar days; no link expiration stated in reviewed text. Preserve receipt and independently check the listing after confirmation/processing. Never upload staging PDF. https://www.peoplesearchusa.org/api/helper/optOutLight/search?type=removal
+2. Spy Dialer — current indexed official opt-out instructions (direct open unavailable). Check applicable state eligibility; select agent, distinguish agent and subject details, human anti-abuse check, open agent inbox link within 24h, complete record-matching form. Provider says confirmation sent to both; allow at least 3 days after approved request; legal processing timeframe applies. Verify absence separately. Terms restrict automated data extraction; use manual workflow, not scraping. https://www.spydialer.com/optout ; https://www.spydialer.com/terms.aspx
+3. FastBackgroundCheck — current indexed first-party instructions (direct open unavailable). Agent route, human challenge, agent email link within 24h, accurate record-matching form, confirmation to agent and subject, stated 3-day processing expectation. Privacy notice may require signed authority and consumer identity confirmation depending on request. Verify independently, no automation permission inferred. https://www.fastbackgroundcheck.com/optout ; https://www.fastbackgroundcheck.com/privacy
+4. IDCrawl — direct form inspected: exact listing URL and email confirmation link. Policy accepts agents where lawful, may require proof; confirm whether agent inbox and permission are accepted for the particular suppression. Terms prohibit automated access (review existing terms); manual only. Source website not removed by suppression. https://www.idcrawl.com/remove-my-information ; https://www.idcrawl.com/privacy ; https://www.idcrawl.com/terms
+5. PublicRecords.info — direct contact page inspected. Public record suppression portal by name/location, phone or address; separate access/correction/deletion form includes agent choice. Portal itself could not be opened; do not infer agent acceptance for listing suppression from general privacy request. Policy describes verifiable California agent requests; confirm scope first. Email/phone available for inquiries. https://www.publicrecords.info/contact-us ; https://www.publicrecords.info/privacy-policy
+## Remaining cohort — direct forms inaccessible during this review
+| Provider | Official route attempted (not verified) | Blocker |
+|---|---|---|
+| FastPeopleSearch | https://www.fastpeoplesearch.com/removal | Manual browser review, agent terms and verification method pending |
+| FamilyTreeNow | https://www.familytreenow.com/optout | Manual browser review, agent terms and verification method pending |
+| USPhoneBook | https://www.usphonebook.com/opt-out | Manual browser review, agent terms and verification method pending |
+| PeopleFinders | https://www.peoplefinders.com/opt-out | Manual browser review, agent terms and verification method pending |
+| TruePeopleSearch | https://www.truepeoplesearch.com/removal | Manual browser review, agent terms and verification method pending |
+| Nuwber | https://nuwber.com/removal/link | Manual browser review, agent terms and verification method pending |
+| Whitepages | https://www.whitepages.com/suppression-requests | Manual browser review, agent terms and verification method pending |
+| BeenVerified | https://www.beenverified.com/app/optout/search | Manual browser review, agent terms and verification method pending |
+| Spokeo | https://www.spokeo.com/optout | Manual browser review, agent terms and verification method pending |
+| That's Them | https://thatsthem.com/optout | Manual browser review, agent terms and verification method pending |
+## Acceptance gate per provider
+- Record date, correct provider/entity, official route, terms, authorized-agent permission and jurisdiction. No blanket rights assumptions.
+- Obtain actual signed consent and exact match from a willing authorized adult before any pilot. Use minimal data; never bypass anti-abuse steps, use fake records, collect credentials or SMS codes, or misrepresent identity.
+- Record submission and confirmation separately. A confirmation email alone is not proof of absence. Use permitted manual recheck of exact matching listing, document timestamp and evidence privately. If no exact match initially, record no listing found, not removed. If still present, pending or failed, investigate without repeated unsolicited submissions.
+- After independently verified absence, manual monthly recheck while consent and subscription are active; reappearance returns to review. Revocation stops further work.
+- No actual pilots completed: 0 approved providers. Three documented agent removal routes, two conditional candidates, ten blocked. No marketing coverage increase.

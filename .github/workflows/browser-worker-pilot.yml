@@ -57,3 +57,5 @@ jobs:
         run: cd automation && node staging-dashboard-fixture.mjs
       - name: Parse named operator and lifecycle APIs
         run: node --input-type=commonjs -e "const fs=require('node:fs');const esbuild=require('esbuild');for(const n of ['hardening','lifecycle','control','operations'])esbuild.transformSync(fs.readFileSync('staging/'+n+'/index.ts','utf8'),{loader:'ts',target:'esnext'});"
+      - name: Exercise frozen MVP customer and administrator interfaces
+        run: cd automation && node mvp-customer-acceptance.mjs && node mvp-admin-acceptance.mjs

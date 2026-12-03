@@ -1,0 +1,4 @@
+# Frozen MVP acceptance checklist
+Scope: no new features. Current browser acceptance uses intercepted API responses only, fictional token/password, no real traffic. PDF test checks download transport, not PDF contents. Prior database rollback test tests actual staging business rules; run it again. These two layers do not replace authenticated end-to-end testing.
+Manual launch gates: named administrator MFA enrollment, real staging Basic authorization and PDF download, Plus sandbox checkout, cancellation/refund/failed renewal, direct current provider review and lawful supervised pilots, real receipt and independent absence, legal policies and actual coverage, actual desktop/mobile and production cutover. Keep live billing disabled until gates pass. 
+Use provider acceptance review for first three manual pilots. In the meantime treat all real providers as unapproved. Preserve advanced features without additional development. 
