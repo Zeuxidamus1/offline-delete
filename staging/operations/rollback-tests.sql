@@ -1,0 +1,32 @@
+begin;
+set local role service_role;
+do $test$
+declare u uuid;m uuid;c uuid;t uuid;r jsonb;s jsonb;at1 timestamptz:=now()-interval '2 hours';at2 timestamptz:=now()-interval '1 hour';
+begin
+ select user_id into strict u from public.staging_phase2_allowed_users;
+ select id into strict m from public.customer_memberships where user_id=u and status='active';
+ s:=public.staging_operations_snapshot();
+ if s->'metrics'->>'active_customers'<>'1' or s->'metrics'->>'actual_revenue_cents'<>'0' or s->'metrics'->>'synthetic_monthly_plan_value_cents'<>'1299' then raise exception 'Metrics incorrect';end if;
+ if public.staging_customer_report(gen_random_uuid()) is not null then raise exception 'Report ownership failed';end if;
+ if has_function_privilege('authenticated','public.staging_operations_snapshot()','execute') or has_function_privilege('anon','public.staging_customer_report(uuid)','execute') then raise exception 'Public privileges';end if;
+ perform public.staging_phase2_sign(u,m,'Fictional Basic','subscription-removal-v1',true);
+ select id into strict c from public.subscription_cases where membership_id=m;
+ select id into strict t from public.subscription_site_tasks where case_id=c and site_slug='fixture-alpha';
+ r:=public.staging_customer_report(u);
+ if r->>'report_type'<>'current_status_snapshot' or r->'counts'->>'research_needed'<>'2' or jsonb_array_length(r->'tasks')<>2 then raise exception 'Report incorrect';end if;
+ perform public.staging_record_observation(t,'fixture:absent','absent','fixture:proof1',at1);
+ r:=public.staging_record_observation(t,'fixture:present','present','fixture:proof2',at2);
+ if r->>'review_required'<>'true' then raise exception 'Reappearance not flagged';end if;
+ r:=public.staging_record_observation(t,'fixture:present','present','fixture:proof2',at2);
+ if r->>'duplicate'<>'true' then raise exception 'Duplicate not detected';end if;
+ begin perform public.staging_record_observation(t,'fixture:present','absent','fixture:proof2',at2);raise exception 'TEST_FAIL';exception when raise_exception then if sqlerrm<>'Observation key conflict' then raise;end if;end;
+ begin perform public.staging_record_observation(t,'fixture:older','absent','fixture:proof3',at1);raise exception 'TEST_FAIL';exception when raise_exception then if sqlerrm<>'Out of order observation' then raise;end if;end;
+ if (select status from public.subscription_site_tasks where id=t)<>'research_needed' then raise exception 'Observation altered removal proof';end if;
+ s:=public.staging_operations_snapshot();
+ if s->'metrics'->>'tasks'<>'2' or s->'metrics'->>'verified_removed'<>'0' or s->'monitoring'->0->>'review_required'<>'true' then raise exception 'Dashboard reconciliation failed';end if;
+ update public.subscription_authorizations set revoked_at=now() where membership_id=m;
+ begin perform public.staging_record_observation(t,'fixture:revoked','present','fixture:proof4',now());raise exception 'TEST_FAIL';exception when raise_exception then if sqlerrm<>'Eligible fictional task required' then raise;end if;end;
+end;$test$;
+reset role;
+rollback;
+select 'PASS: metrics, ownership, RPC permissions, report counts, reappearance, idempotency, conflicting key, stale evidence, no unsupported removal claim, dashboard reconciliation, revoked authorization' as result;
