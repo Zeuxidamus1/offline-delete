@@ -49,3 +49,7 @@ jobs:
         run: cd automation && node peoplesearchusa-fixture.mjs
       - name: Parse draft authorization, support and reminder APIs
         run: node --input-type=commonjs -e "const fs=require('node:fs');const esbuild=require('esbuild');for(const path of ['authorization-pdf/index.ts','support-tickets/index.ts','verification-reminder-worker/index.ts','_shared/verification-scheduled-job-context.ts','verification-center/index.ts']){esbuild.transformSync(fs.readFileSync('supabase/functions/'+path,'utf8'),{loader:'ts',target:'esnext'});console.log('Parsed '+path);}"
+      - name: Verify a customer-only synthetic route remains untouched
+        run: cd automation && node customer-only-fixture.mjs
+      - name: Parse isolated staging APIs and browser script
+        run: node --input-type=commonjs -e "const fs=require('node:fs');const esbuild=require('esbuild');for(const n of ['billing-api.ts','support-api.ts','admin-support-api.ts'])esbuild.transformSync(fs.readFileSync('staging/independent/'+n,'utf8'),{loader:'ts',target:'esnext'});const html=fs.readFileSync('staging/independent/dashboard.html','utf8');new Function(html.split('<script>')[1].split('</script>')[0]);"
