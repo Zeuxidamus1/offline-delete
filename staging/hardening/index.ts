@@ -1,6 +1,8 @@
 // STAGING ONLY: named administrator + MFA; no diagnostic-token fallback.
 import {createClient} from "npm:@supabase/supabase-js@2.119.2";
 import {namedOperatorGate} from "./gate.mjs";
+import {parseSyntheticEnvelope} from "./mail-envelope.mjs";
+import {reconcilePreview} from "./reconcile.mjs";
 const project="__STAGING_PROJECT_URL__";
 const headers={"Access-Control-Allow-Origin":"null","Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
 const reply=(x:unknown,status=200)=>new Response(JSON.stringify(x),{status,headers:{...headers,"Content-Type":"application/json"}});
@@ -26,6 +28,32 @@ Deno.serve(async req=>{
    const names={snapshot:"staging_operations_snapshot",queue:"staging_control_queue",lifecycle_queue:"staging_lifecycle_queue"} as const;
    const r=await db.rpc(names[x.action as keyof typeof names]);return r.error?reply({error:"Queue unavailable"},503):reply(r.data);
   }
+  const send=async(name:string,args:Record<string,unknown>={})=>{const r=await db.rpc(name,args);return r.error?reply({error:"Request blocked or unavailable"},409):r.data?reply(r.data):reply({error:"Not available"},404)};
+ if(x.action==="fixture_email"){
+  let envelope;try{envelope=parseSyntheticEnvelope(x.envelope)}catch{return reply({error:"Invalid synthetic envelope"},400);}
+  const r=await db.rpc("staging_ingest_fixture_email",envelope);
+  if(r.error)return reply({error:"Receipt intake blocked"},409);
+  if(!r.data||!["matched_review","quarantined"].includes(r.data.status))return reply({error:"Receipt result unavailable; refresh before retrying"},503);
+  return reply({...r.data,sandbox:true});
+ }
+ if(x.action==="billing_reconciliation"){
+  const key=Deno.env.get("STRIPE_SECRET_KEY")||"";
+  const allowed=await db.from("staging_phase2_allowed_users").select("user_id").limit(2);
+  if(allowed.error||allowed.data?.length!==1)return reply({error:"Fixture unavailable"},503);
+  const m=await db.from("customer_memberships").select("user_id,plan_code,status,current_period_end,cancel_at_period_end,stripe_subscription_id,stripe_customer_id").eq("user_id",allowed.data[0].user_id).not("stripe_subscription_id","is",null).order("created_at",{ascending:false}).limit(2);
+  if(m.error||m.data?.length!==1||!/^sub_[A-Za-z0-9]+$/.test(m.data[0].stripe_subscription_id))return reply({error:"Unambiguous fixture required"},409);
+  const local=m.data[0];
+  const res=await fetch("https://api.stripe.com/v1/subscriptions/"+encodeURIComponent(local.stripe_subscription_id)+"?expand%5B%5D=latest_invoice",{headers:{Authorization:"Bearer "+key,"Stripe-Version":"2025-02-24.acacia"},signal:AbortSignal.timeout(10000)});
+  if(!res.ok)return reply({error:"Stripe read unavailable"},503);
+  const sub=await res.json(),price=Deno.env.get(local.plan_code==="basic_monthly"?"STRIPE_BASIC_MONTHLY_PRICE_ID":"STRIPE_PLUS_MONTHLY_PRICE_ID");
+  if(!price)return reply({error:"Test price unavailable"},503);
+  return reply(reconcilePreview(local,sub,price));
+ }
+ if(["assign","expire","cancel","resume"].includes(x.action)&&typeof x.task_id==="string"&&uuid.test(x.task_id)){
+  if(x.action==="assign"&&(!Number.isInteger(x.minutes)||x.minutes<1||x.minutes>60))return reply({error:"Select 1–60 simulated minutes"},400);
+  return send("staging_verification_action",{p_task:x.task_id,p_user:null,p_action:x.action,p_deadline:x.action==="assign"?new Date(Date.now()+x.minutes*60000).toISOString():null});
+ }
+
   if(!["activate_case","approve_task","simulate_receipt","simulate_absence","acknowledge_observation","reply_ticket","close_ticket"].includes(x.action)||typeof x.target_id!=="string"||!uuid.test(x.target_id)||typeof x.request_id!=="string"||!uuid.test(x.request_id)||typeof x.expected_state!=="string"||x.expected_state.length>40)return reply({error:"Invalid action"},400);
   if(x.action==="reply_ticket"&&(typeof x.message!=="string"||x.message.trim().length<5||x.message.length>2000))return reply({error:"Invalid fictional reply"},400);
   const r=await db.rpc("staging_named_control_action",{p_operator:user.id,p_request:x.request_id,p_action:x.action,p_target:x.target_id,p_expected:x.expected_state,p_message:x.action==="reply_ticket"?x.message:""});
