@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Privacy Ducks | Staging</title>
+<style>body{margin:0;background:#f4f7fa;color:#14263b;font:16px system-ui,sans-serif}main{max-width:680px;margin:32px auto;padding:20px}section{background:white;padding:22px;border:1px solid #d9e2eb;border-radius:12px;margin:16px 0}h1{font-size:27px}label{display:block;margin:10px 0}input:not([type=checkbox]){box-sizing:border-box;width:100%;padding:11px;border:1px solid #a4b4c5;border-radius:6px}button{background:#163b64;color:white;padding:12px 16px;border:0;border-radius:6px;cursor:pointer;margin:8px 6px 0 0}button:disabled{opacity:.45}small{color:#526779}#status{white-space:pre-wrap}ul{padding-left:22px}</style>
+<main><h1>Privacy Ducks | Staging</h1><p><strong>Fictional testing only.</strong> No real provider requests or charges.</p>
+<section id="login"><h2>Sign in</h2><label>Staging project URL<input id="url" value="https://axplxnnqsdfxtvgcgvnj.supabase.co" readonly></label><label>Staging publishable key<input id="key" autocomplete="off" value="sb_publishable_HMjniGfOL-g-bqNK6AXw6g_4u7El50U"></label><label>Fictional test email<input id="email" type="email" value="test.basic@example.com" readonly></label><label>Test password<input id="password" type="password" autocomplete="off"></label><button id="signIn">Sign in</button></section>
+<section id="dash" hidden><h2>Membership and case</h2><p id="membership"></p><p id="case"></p><ul id="tasks"></ul><button id="refresh">Refresh</button><button id="logout">Sign out</button></section>
+<section id="authorization" hidden><h2>Simulated authorization</h2><p id="consent"></p><label>Fictional full name<input id="signedName" value="Fictional Basic"></label><label><input id="accepted" type="checkbox"> I agree to simulate this authorization. This is not a real provider authorization.</label><button id="sign">Sign test authorization</button><button id="pdf" disabled>Download fictional PDF</button></section><section id="support" hidden><h2>Support tickets</h2><small>Fictional data only. Do not enter passwords, verification codes, or identity documents.</small>
+<label>Category<select id="ticketCategory"><option value="removal">Removal</option><option value="billing">Billing</option><option value="account">Account</option><option value="verification">Verification</option><option value="other">Other</option></select></label>
+<label>Related case<select id="ticketCase"><option value="">No case</option></select></label>
+<label>Subject<input id="ticketSubject" maxlength="120"></label><label>Message<textarea id="ticketMessage" maxlength="2000" rows="4"></textarea></label>
+<button id="createTicket">Create test ticket</button><button id="loadTickets">Refresh tickets</button><div id="tickets"></div>
+<div id="ticketThread" hidden><h3>Conversation</h3><div id="replies"></div><label>Reply<textarea id="replyMessage" maxlength="2000" rows="3"></textarea></label><button id="replyTicket">Send test reply</button></div>
+</section><p id="status" role="status"></p></main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const base="https://axplxnnqsdfxtvgcgvnj.supabase.co";
+let token="",key="",version="";
+function status(msg){$("status").textContent=msg;}
+function logout(){clearSupport();token="";key="";version="";$("password").value="";$("accepted").checked=false;$("login").hidden=false;$("dash").hidden=true;$("authorization").hidden=true;$("tasks").replaceChildren();status("Signed out locally.");}
+async function call(path,body){
+ const r=await fetch(base+path,{method:body?"POST":"GET",headers:{apikey:key,Authorization:"Bearer "+token,...(body?{"Content-Type":"application/json"}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ if(!r.ok){let e;try{e=await r.json()}catch{}throw Error(e?.error||"Request failed: "+r.status);}
+ return r;
+}
+async function refresh(){const x=await (await call("/functions/v1/staging-phase2-fulfillment")).json();if(x.sandbox!==true)throw Error("Not a staging response");version=x.consent_version;$("membership").textContent=x.plan+" | "+x.membership_status;$("case").textContent=x.case_number?x.case_number+" | "+x.case_status:"No case yet";$("tasks").replaceChildren(...x.tasks.map(t=>{const li=document.createElement("li");li.textContent=t.provider+" | "+t.status;return li;}));$("consent").textContent=x.consent_text;$("pdf").disabled=!x.pdf_available;$("sign").disabled=x.authorized;$("login").hidden=true;$("dash").hidden=false;$("authorization").hidden=false;status("Staging records refreshed.");await supportRefresh();}
+$("signIn").onclick=async()=>{try{key=$("key").value.trim();if(!key.startsWith("sb_publishable_"))throw Error("Enter the staging publishable key only");const r=await fetch(base+"/auth/v1/token?grant_type=password",{method:"POST",headers:{apikey:key,"Content-Type":"application/json"},body:JSON.stringify({email:$("email").value,password:$("password").value})});$("password").value="";if(!r.ok)throw Error("Sign-in failed");const a=await r.json();token=a.access_token;await refresh();}catch(e){logout();status(e.message);}};
+$("sign").onclick=async()=>{if(!$("accepted").checked){status("Check the simulated consent first.");return;}try{await call("/functions/v1/staging-phase2-fulfillment",{action:"sign",signed_name:$("signedName").value,consent_accepted:true,consent_version:version});await refresh();}catch(e){status(e.message);}};
+$("pdf").onclick=async()=>{try{const r=await call("/functions/v1/staging-phase2-fulfillment",{action:"pdf"});if(!r.headers.get("Content-Type")?.includes("application/pdf"))throw Error("PDF not returned");const u=URL.createObjectURL(await r.blob()),a=document.createElement("a");a.href=u;a.download="staging-fictional-authorization.pdf";a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);status("Fictional PDF downloaded.");}catch(e){status(e.message);}};
+$("refresh").onclick=()=>refresh().catch(e=>status(e.message));$("logout").onclick=logout;
+
+let selectedTicket="";
+function clearSupport(){$("support").hidden=true;$("ticketThread").hidden=true;$("tickets").replaceChildren();$("replies").replaceChildren();$("ticketSubject").value="";$("ticketMessage").value="";$("replyMessage").value="";$("ticketCase").replaceChildren(new Option("No case",""));selectedTicket="";}
+async function supportCall(body){return (await call("/functions/v1/staging-support-tickets",body)).json();}
+async function listTickets(){
+ const x=await supportCall({action:"list"});$("tickets").replaceChildren();
+ for(const t of x.tickets){const card=document.createElement("div"),heading=document.createElement("strong"),line=document.createElement("p"),message=document.createElement("p"),b=document.createElement("button");heading.textContent=t.subject+" | "+t.status;line.textContent="Customer "+(t.customer_number||"unassigned")+" | Case "+(t.case_number||"none");message.textContent=t.message;b.textContent="Open thread";b.onclick=()=>showThread(t.id).catch(e=>status(e.message));card.append(heading,line,message,b);$("tickets").append(card);}
+}
+async function supportRefresh(){const x=await supportCall({action:"case_options"});$("ticketCase").replaceChildren(new Option("No case",""),...x.cases.map(c=>new Option(c.case_number,c.id)));await listTickets();$("support").hidden=false;}
+async function showThread(id){const x=await supportCall({action:"thread",ticket_id:id});selectedTicket=id;$("replies").replaceChildren(...x.replies.map(r=>{const p=document.createElement("p");p.textContent=r.author_role+": "+r.message;return p;}));$("ticketThread").hidden=false;}
+$("createTicket").onclick=async()=>{try{const id=$("ticketCase").value;await supportCall({action:"create",ticket:{category:$("ticketCategory").value,subject:$("ticketSubject").value,message:$("ticketMessage").value,case_kind:id?"subscription":null,case_id:id||null}});$("ticketSubject").value="";$("ticketMessage").value="";await listTickets();status("Fictional ticket created.");}catch(e){status(e.message);}};
+$("loadTickets").onclick=()=>supportRefresh().catch(e=>status(e.message));
+$("replyTicket").onclick=async()=>{try{if(!selectedTicket)return;await supportCall({action:"reply",ticket_id:selectedTicket,message:$("replyMessage").value});$("replyMessage").value="";await showThread(selectedTicket);await listTickets();status("Fictional reply saved.");}catch(e){status(e.message);}};
+</script>

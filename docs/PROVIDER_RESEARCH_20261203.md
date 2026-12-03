@@ -1,0 +1,10 @@
+# Provider research update — 2026-12-03
+Public policy research only; no searches for individuals or removal requests. All production approval flags unchanged. No real provider rows seeded in staging.
+- PeopleSearchUSA: separate listing removal route, signed authorization PDF, human confirmation. Candidate for supervised pilot, not approved. https://www.peoplesearchusa.org/api/helper/optOutLight/search?type=removal
+- Spy Dialer: separate agent email, link must be opened within 24 hours. Human step and sender verification remain. https://www.spydialer.com/optout
+- IDCrawl: authorized agents where permitted by law, may require proof. Listing removal does not remove source data; no automation authorization established. https://www.idcrawl.com/privacy
+- PublicRecords.info: California verifiable requests via agent with written proof; not proof of general public listing suppression. https://www.publicrecords.info/privacy-policy
+- PeopleConnect: its privacy center distinguishes user-data deletion from public-data suppression; deletion can remove existing suppressions. Agent requests for applicable privacy rights need signed consumer authority and certificate of good standing (or power of attorney alternative), with independent email verification. Terms expressly disallow using suppression tool to provide third-party services. Do not automate or operate the suppression tool as a managed service without written permission. Customer-directed suppression only pending review; don't confuse account deletion with listing removal. Applies to shared Intelius/TruthFinder/Instant Checkmate route; do not count as three verified removals. https://suppression.peopleconnect.us/privacy-center ; https://peopleconnect.us/terms-of-use/
+- AllPeople: terms prohibit automated use; no bot adapter. https://allpeople.com/terms
+- LocateFamily: legal page directs removals to its dedicated form and says legal-mail requests are ignored; agent acceptance remains unverified. https://www.locatefamily.com/legal.html
+Remaining configured providers retain existing review status; no blanket 37-site verification claimed.
