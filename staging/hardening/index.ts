@@ -38,7 +38,9 @@ Deno.serve(async req=>{
  }
  if(x.action==="billing_reconciliation"){
   const key=Deno.env.get("STRIPE_SECRET_KEY")||"";
-  const allowed=await db.from("staging_phase2_allowed_users").select("user_id").limit(2);
+  if(x.plan!==undefined&&!["basic_monthly","plus_monthly"].includes(x.plan))return reply({error:"Invalid plan"},400);
+  const fixture=x.plan==="plus_monthly"?"7f4eeec2-a95a-4d72-9b61-d08e4d5d7398":"33abdba2-1d4a-4a06-bf4e-521c878007c8";
+  const allowed=await db.from("staging_phase2_allowed_users").select("user_id").eq("user_id",fixture).limit(2);
   if(allowed.error||allowed.data?.length!==1)return reply({error:"Fixture unavailable"},503);
   const m=await db.from("customer_memberships").select("user_id,plan_code,status,current_period_end,cancel_at_period_end,stripe_subscription_id,stripe_customer_id").eq("user_id",allowed.data[0].user_id).not("stripe_subscription_id","is",null).order("created_at",{ascending:false}).limit(2);
   if(m.error||m.data?.length!==1||!/^sub_[A-Za-z0-9]+$/.test(m.data[0].stripe_subscription_id))return reply({error:"Unambiguous fixture required"},409);
@@ -47,7 +49,7 @@ Deno.serve(async req=>{
   if(!res.ok)return reply({error:"Stripe read unavailable"},503);
   const sub=await res.json(),price=Deno.env.get(local.plan_code==="basic_monthly"?"STRIPE_BASIC_MONTHLY_PRICE_ID":"STRIPE_PLUS_MONTHLY_PRICE_ID");
   if(!price)return reply({error:"Test price unavailable"},503);
-  return reply(reconcilePreview(local,sub,price));
+  return reply({...reconcilePreview(local,sub,price),plan:local.plan_code});
  }
  if(["assign","expire","cancel","resume"].includes(x.action)&&typeof x.task_id==="string"&&uuid.test(x.task_id)){
   if(x.action==="assign"&&(!Number.isInteger(x.minutes)||x.minutes<1||x.minutes>60))return reply({error:"Select 1–60 simulated minutes"},400);

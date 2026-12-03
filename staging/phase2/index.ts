@@ -15,11 +15,12 @@ Deno.serve(async req=>{
  try{
  const auth=createClient(url,anon,{auth:{persistSession:false}});
  const {data:{user},error:authErr}=await auth.auth.getUser(token);
- if(authErr||!user||user.is_anonymous||!user.email_confirmed_at||user.email!=="test.basic@example.com")return reply({error:"Fictional test account required"},403);
+ if(authErr||!user||user.is_anonymous||!user.email_confirmed_at||!((user.id==="33abdba2-1d4a-4a06-bf4e-521c878007c8"&&user.email==="test.basic@example.com")||(user.id==="7f4eeec2-a95a-4d72-9b61-d08e4d5d7398"&&user.email==="test.plus@example.com")))return reply({error:"Fictional test account required"},403);
+ const plan=user.id==="7f4eeec2-a95a-4d72-9b61-d08e4d5d7398"?"plus_monthly":"basic_monthly";
  const db=createClient(url,service,{auth:{persistSession:false}});
  const allow=await db.from("staging_phase2_allowed_users").select("user_id").eq("user_id",user.id).maybeSingle();
  if(allow.error||!allow.data)return reply({error:"Fictional test account required"},403);
- const {data:m,error:me}=await db.from("customer_memberships").select("id,user_id,plan_code,status,stripe_subscription_id,stripe_customer_id,current_period_end").eq("user_id",user.id).eq("plan_code","basic_monthly").eq("status","active").maybeSingle();
+ const {data:m,error:me}=await db.from("customer_memberships").select("id,user_id,plan_code,status,stripe_subscription_id,stripe_customer_id,current_period_end").eq("user_id",user.id).eq("plan_code",plan).eq("status","active").maybeSingle();
  if(me||!m||!Number.isFinite(Date.parse(m.current_period_end||""))||Date.parse(m.current_period_end)<=Date.now())return reply({error:"Active membership required"},403);
  const [ar,cr]=await Promise.all([db.from("subscription_authorizations").select("id,user_id,membership_id,plan_code,signed_name,version,consent_text,signed_at,revoked_at").eq("membership_id",m.id).eq("user_id",user.id).maybeSingle(),db.from("subscription_cases").select("id,user_id,membership_id,authorization_id,case_number,status").eq("membership_id",m.id).eq("user_id",user.id).maybeSingle()]);
  if(ar.error||cr.error)return reply({error:"Case unavailable"},503);
@@ -27,7 +28,7 @@ Deno.serve(async req=>{
   const tasks=cr.data?await db.from("subscription_site_tasks").select("site_slug,status").eq("case_id",cr.data.id).eq("user_id",user.id):{data:[],error:null};
   if(tasks.error)return reply({error:"Tasks unavailable"},503);
   const names:Record<string,string>={"fixture-alpha":"Fictional Directory Alpha","fixture-beta":"Fictional Directory Beta"};
-  return reply({sandbox:true,plan:"Basic Monthly",membership_status:m.status,renewal:m.current_period_end,consent_version:"subscription-removal-v1",consent_text:consent,authorized:!!ar.data&&!ar.data.revoked_at,case_number:cr.data?.case_number??null,case_status:cr.data?.status??null,tasks:(tasks.data||[]).map((t:any)=>({provider:names[t.site_slug]||"Synthetic fixture",status:t.status})),pdf_available:!!ar.data&&!ar.data.revoked_at&&!!cr.data&&["awaiting_review","active"].includes(cr.data.status)});
+  return reply({sandbox:true,plan:plan==="plus_monthly"?"Plus Monthly":"Basic Monthly",membership_status:m.status,renewal:m.current_period_end,consent_version:"subscription-removal-v1",consent_text:consent,authorized:!!ar.data&&!ar.data.revoked_at,case_number:cr.data?.case_number??null,case_status:cr.data?.status??null,tasks:(tasks.data||[]).map((t:any)=>({provider:names[t.site_slug]||"Synthetic fixture",status:t.status})),pdf_available:!!ar.data&&!ar.data.revoked_at&&!!cr.data&&["awaiting_review","active"].includes(cr.data.status)});
  }
  if(Number(req.headers.get("content-length")||0)>2048)return reply({error:"Invalid request"},413);
  const raw=await req.text();if(raw.length>2048)return reply({error:"Invalid request"},413);
@@ -36,7 +37,7 @@ Deno.serve(async req=>{
  const res=await fetch("https://api.stripe.com/v1/subscriptions/"+encodeURIComponent(m.stripe_subscription_id)+"?expand%5B%5D=latest_invoice",{headers:{Authorization:"Bearer "+key,"Stripe-Version":"2025-02-24.acacia"},signal:AbortSignal.timeout(10000)});
  if(!res.ok)return reply({error:"Stripe verification unavailable"},503);
  const s=await res.json();
- if(s.livemode!==false||s.id!==m.stripe_subscription_id||s.status!=="active"||s.customer!==m.stripe_customer_id||s.metadata?.user_id!==user.id||s.metadata?.plan_code!==m.plan_code||s.latest_invoice?.paid!==true||s.latest_invoice?.status!=="paid"||s.items?.data?.length!==1||s.items.data[0]?.quantity!==1||s.items.data[0]?.price?.id!==Deno.env.get("STRIPE_BASIC_MONTHLY_PRICE_ID"))return reply({error:"Verified sandbox payment required"},403);
+ if(s.livemode!==false||s.id!==m.stripe_subscription_id||s.status!=="active"||s.customer!==m.stripe_customer_id||s.metadata?.user_id!==user.id||s.metadata?.plan_code!==m.plan_code||s.latest_invoice?.paid!==true||s.latest_invoice?.status!=="paid"||s.items?.data?.length!==1||s.items.data[0]?.quantity!==1||s.items.data[0]?.price?.id!==Deno.env.get(plan==="plus_monthly"?"STRIPE_PLUS_MONTHLY_PRICE_ID":"STRIPE_BASIC_MONTHLY_PRICE_ID"))return reply({error:"Verified sandbox payment required"},403);
  if(body.action==="sign"){
   if(typeof body.signed_name!=="string"||body.signed_name.length>150||body.consent_accepted!==true||body.consent_version!=="subscription-removal-v1")return reply({error:"Explicit simulated consent required"},400);
   const result=await db.rpc("staging_phase2_sign",{p_user_id:user.id,p_membership_id:m.id,p_signed_name:body.signed_name,p_consent_version:body.consent_version,p_accepted:true});
