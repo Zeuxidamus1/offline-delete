@@ -1,0 +1,51 @@
+// STAGING ONLY. Runtime project URL substituted at deployment.
+import {createClient} from "npm:@supabase/supabase-js@2.119.2";
+import {renderAuthorizationPdf} from "./staging-pdf.js";
+const project="__STAGING_PROJECT_URL__";
+const consent="I authorize Privacyducks to locate public listings associated with my submitted personal information and submit eligible opt-out requests on my behalf under my selected monthly plan. I understand that websites may require my own verification, that removals cannot be guaranteed, that I may revoke future authorization, and that signing does not by itself create a paid subscription.";
+const headers={"Access-Control-Allow-Origin":"null","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"GET,POST,OPTIONS","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
+const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...headers,"Content-Type":"application/json"}});
+Deno.serve(async req=>{
+ if(req.method==="OPTIONS")return new Response(null,{status:204,headers});
+ if(!["GET","POST"].includes(req.method))return reply({error:"Method not allowed"},405);
+ const url=Deno.env.get("SUPABASE_URL"),anon=Deno.env.get("SUPABASE_ANON_KEY"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),key=Deno.env.get("STRIPE_SECRET_KEY")||"";
+ if(url!==project||!anon||!service||!key.startsWith("sk_test_")||Deno.env.get("SUBSCRIPTION_LIVE_APPROVED")==="true"||Deno.env.get("SUBSCRIPTION_CHECKOUT_ENABLED")==="true")return reply({error:"Staging only"},503);
+ const token=req.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
+ if(!token)return reply({error:"Sign in required"},401);
+ try{
+ const auth=createClient(url,anon,{auth:{persistSession:false}});
+ const {data:{user},error:authErr}=await auth.auth.getUser(token);
+ if(authErr||!user||user.is_anonymous||!user.email_confirmed_at||user.email!=="test.basic@example.com")return reply({error:"Fictional test account required"},403);
+ const db=createClient(url,service,{auth:{persistSession:false}});
+ const allow=await db.from("staging_phase2_allowed_users").select("user_id").eq("user_id",user.id).maybeSingle();
+ if(allow.error||!allow.data)return reply({error:"Fictional test account required"},403);
+ const {data:m,error:me}=await db.from("customer_memberships").select("id,user_id,plan_code,status,stripe_subscription_id,stripe_customer_id,current_period_end").eq("user_id",user.id).eq("plan_code","basic_monthly").eq("status","active").maybeSingle();
+ if(me||!m||!Number.isFinite(Date.parse(m.current_period_end||""))||Date.parse(m.current_period_end)<=Date.now())return reply({error:"Active membership required"},403);
+ const [ar,cr]=await Promise.all([db.from("subscription_authorizations").select("id,user_id,membership_id,plan_code,signed_name,version,consent_text,signed_at,revoked_at").eq("membership_id",m.id).eq("user_id",user.id).maybeSingle(),db.from("subscription_cases").select("id,user_id,membership_id,authorization_id,case_number,status").eq("membership_id",m.id).eq("user_id",user.id).maybeSingle()]);
+ if(ar.error||cr.error)return reply({error:"Case unavailable"},503);
+ if(req.method==="GET"){
+  const tasks=cr.data?await db.from("subscription_site_tasks").select("site_slug,status").eq("case_id",cr.data.id).eq("user_id",user.id):{data:[],error:null};
+  if(tasks.error)return reply({error:"Tasks unavailable"},503);
+  const names:Record<string,string>={"fixture-alpha":"Fictional Directory Alpha","fixture-beta":"Fictional Directory Beta"};
+  return reply({sandbox:true,plan:"Basic Monthly",membership_status:m.status,renewal:m.current_period_end,consent_version:"subscription-removal-v1",consent_text:consent,authorized:!!ar.data&&!ar.data.revoked_at,case_number:cr.data?.case_number??null,case_status:cr.data?.status??null,tasks:(tasks.data||[]).map((t:any)=>({provider:names[t.site_slug]||"Synthetic fixture",status:t.status})),pdf_available:!!ar.data&&!ar.data.revoked_at&&!!cr.data&&["awaiting_review","active"].includes(cr.data.status)});
+ }
+ if(Number(req.headers.get("content-length")||0)>2048)return reply({error:"Invalid request"},413);
+ const raw=await req.text();if(raw.length>2048)return reply({error:"Invalid request"},413);
+ let body:any;try{body=JSON.parse(raw)}catch{return reply({error:"Invalid request"},400)}
+ if(!["sign","pdf"].includes(body?.action))return reply({error:"Unknown action"},400);
+ const res=await fetch("https://api.stripe.com/v1/subscriptions/"+encodeURIComponent(m.stripe_subscription_id)+"?expand%5B%5D=latest_invoice",{headers:{Authorization:"Bearer "+key,"Stripe-Version":"2025-02-24.acacia"},signal:AbortSignal.timeout(10000)});
+ if(!res.ok)return reply({error:"Stripe verification unavailable"},503);
+ const s=await res.json();
+ if(s.livemode!==false||s.id!==m.stripe_subscription_id||s.status!=="active"||s.customer!==m.stripe_customer_id||s.metadata?.user_id!==user.id||s.metadata?.plan_code!==m.plan_code||s.latest_invoice?.paid!==true||s.latest_invoice?.status!=="paid"||s.items?.data?.length!==1||s.items.data[0]?.quantity!==1||s.items.data[0]?.price?.id!==Deno.env.get("STRIPE_BASIC_MONTHLY_PRICE_ID"))return reply({error:"Verified sandbox payment required"},403);
+ if(body.action==="sign"){
+  if(typeof body.signed_name!=="string"||body.signed_name.length>150||body.consent_accepted!==true||body.consent_version!=="subscription-removal-v1")return reply({error:"Explicit simulated consent required"},400);
+  const result=await db.rpc("staging_phase2_sign",{p_user_id:user.id,p_membership_id:m.id,p_signed_name:body.signed_name,p_consent_version:body.consent_version,p_accepted:true});
+  if(result.error)return reply({error:"Authorization or case checks failed"},409);
+  return reply(result.data);
+ }
+ const [latest,profile,currentCase]=await Promise.all([db.from("subscription_authorizations").select("id,user_id,membership_id,plan_code,signed_name,version,consent_text,signed_at,revoked_at").eq("membership_id",m.id).eq("user_id",user.id).is("revoked_at",null).maybeSingle(),db.from("customer_profiles").select("consent_to_search").eq("user_id",user.id).maybeSingle(),db.from("subscription_cases").select("id,user_id,membership_id,authorization_id,case_number,status").eq("membership_id",m.id).eq("user_id",user.id).maybeSingle()]);
+ if(latest.error||!latest.data||profile.error||!profile.data?.consent_to_search||currentCase.error||!currentCase.data)return reply({error:"Authorization unavailable"},409);
+ const pdf=renderAuthorizationPdf({authorization:latest.data,caseRecord:currentCase.data,verifiedUserId:user.id,provider:"staging-fixture"});
+ return new Response(pdf,{headers:{...headers,"Content-Type":"application/pdf","Content-Disposition":'attachment; filename="staging-fictional-authorization.pdf"'}});
+ }catch{return reply({error:"Staging fulfillment unavailable"},503)}
+});
