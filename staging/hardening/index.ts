@@ -23,6 +23,13 @@ Deno.serve(async req=>{
   const db=createClient(url,service,{auth:{persistSession:false}});
   const access=await db.rpc("staging_named_operator_allowed",{p_operator:user.id});
   if(assurance.error||access.error||!namedOperatorGate({user,assurance:assurance.data,allowed:access.data}))return reply({error:"Named operator and MFA required"},403);
+  // getUser and getClaims verify the presented token before its session identifier is used.
+  const claims=await auth.auth.getClaims(token);
+  const sessionId=claims.data?.claims?.session_id;
+  if(claims.error||claims.data?.claims?.sub!==user.id||typeof sessionId!=="string"||!uuid.test(sessionId)||claims.data?.claims?.aal!=="aal2")return reply({error:"Sign in again"},401);
+  const live=await db.rpc("staging_live_admin_session",{p_user:user.id,p_session:sessionId});
+  if(live.error)return reply({error:"Session validation unavailable"},503);
+  if(live.data!==true)return reply({error:"Sign in again"},401);
   const raw=await req.text();if(raw.length>3000)return reply({error:"Request too large"},413);
   const x=JSON.parse(raw);
   if(["snapshot","queue","lifecycle_queue"].includes(x.action)){
