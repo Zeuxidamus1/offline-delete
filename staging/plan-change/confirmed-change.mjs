@@ -24,3 +24,9 @@ export function verifyConfirmedChange({quote,result,targetPriceId}){
  if(quote.amountDue>0&&(invoice.id===quote.invoiceId||invoice.amount_paid!==quote.amountDue))throw Error("Payment amount requires reconciliation");
  return {subscriptionId:result.id,plan:quote.to,invoiceId:invoice.id,requestId:quote.requestId};
 }
+
+// Convert a server-owned persisted journal row, never client-supplied Stripe IDs.
+export function quoteFromJournal(j){
+ const seconds=t=>Date.parse(t)/1000;
+ return {from:j.old_plan,to:j.new_plan,subscriptionId:j.subscription_id,itemId:j.subscription_item_id,customerId:j.stripe_customer_id,userId:j.user_id,periodStart:seconds(j.period_start),periodEnd:seconds(j.period_end),quotedAt:seconds(j.quoted_at),amountDue:j.amount_due_cents,proration:j.proration_cents,requestId:j.id,invoiceId:j.prior_invoice_id};
+}
