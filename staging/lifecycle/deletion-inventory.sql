@@ -1,7 +1,7 @@
 -- STAGING ONLY. Owner-scoped count inventory; no delete, revoke, refund or external action.
 create or replace function public.staging_deletion_preview(p_user uuid)
 returns jsonb language sql stable security invoker set search_path='' as $$
-with owned as (select user_id from public.staging_phase2_allowed_users where user_id=p_user and user_id in ('33abdba2-1d4a-4a06-bf4e-521c878007c8'::uuid,'7f4eeec2-a95a-4d72-9b61-d08e4d5d7398'::uuid)),
+with owned as (select user_id from public.staging_phase2_allowed_users where user_id=p_user and user_id in ('33abdba2-1d4a-4a06-bf4e-521c878007c8'::uuid,'7f4eeec2-a95a-4d72-9b61-d08e4d5d7398'::uuid,'08832044-254c-4b5c-aef1-8fb89435537e'::uuid)),
 members as (select m.* from public.customer_memberships m join owned u using(user_id)),
 cases as (select c.* from public.subscription_cases c join owned u using(user_id)),
 tasks as (select t.* from public.subscription_site_tasks t join cases c on t.case_id=c.id and t.user_id=c.user_id),
@@ -22,6 +22,9 @@ select jsonb_build_object('sandbox',true,'mode','inventory_only','deletion_perfo
  'operational_records',jsonb_build_object(
  'custom_requests',(select count(*) from custom),
  'custom_review_events',(select count(*) from public.staging_custom_review_events e join custom r on r.id=e.request_id),
+ 'monthly_email_outbox',(select count(*) from public.staging_monthly_email_outbox o join tasks t on t.id=o.task_id),
+ 'agent_pdf_jobs',(select count(*) from privacyducks_agent_pilot.jobs j join cases c on c.id=j.case_id),
+ 'agent_pdf_events',(select count(*) from privacyducks_agent_pilot.events e join privacyducks_agent_pilot.jobs j on j.id=e.job_id join cases c on c.id=j.case_id),
  'support_replies',(select count(*) from public.staging_support_replies r join tickets t on t.id=r.ticket_id),
  'monitoring_schedules',(select count(*) from public.monitoring_schedules s where s.user_id=u.user_id),
  'monitoring_observations',(select count(*) from observations),
@@ -35,6 +38,8 @@ select jsonb_build_object('sandbox',true,'mode','inventory_only','deletion_perfo
  'named_operator_events',(select count(*) from public.staging_named_operator_events e join audit a on a.request_id=e.request_id)),
  'billing_records',jsonb_build_object(
  'memberships',(select count(*) from members),
+ 'plan_change_journal',(select count(*) from public.staging_plan_change_journal j join members m on m.id=j.membership_id and m.user_id=j.user_id),
+ 'cancellation_guards',(select count(*) from public.staging_cancellation_guard g join members m on m.id=g.membership_id and m.user_id=g.user_id),
  'checkout_attempts',(select count(*) from public.subscription_checkout_attempts a where a.user_id=u.user_id),
  'billing_events',(select count(*) from public.subscription_billing_events e where exists(select 1 from members m where m.stripe_subscription_id=e.subscription_id)),
  'refund_requests',(select count(*) from refunds),
