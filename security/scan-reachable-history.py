@@ -65,6 +65,12 @@ def main():
         counts["blobs"] += 1
         # Scan bytes even for binary objects; no raw content is printed.
         for rule in findings(data):
+            # Reviewed exact historical blob: test/gmail-oauth.test.js, mockSecret
+            # used solely for encryption round-trip with a fictional refresh token.
+            # No filename-wide or pattern-wide exclusions.
+            if oid == b"e7421acdea0e9468eefae3e0369609da4d064940" and rule == "google-oauth-secret":
+                counts["reviewed_test_matches"] += 1
+                continue
             counts["matches"] += 1
             # The scanner's own regex definitions must not count as real values.
             # Output object IDs only, not filenames or content, to avoid disclosure.
@@ -72,7 +78,7 @@ def main():
     proc.stdin.close()
     if proc.wait() != 0:
         raise SystemExit("Git object read failed")
-    print(json.dumps({"scope":"reachable Git blobs from fetched refs and HEAD","blobs":counts["blobs"],"pattern_matches":counts["matches"],"findings":hits[:100],"truncated":len(hits)>100}, indent=2))
+    print(json.dumps({"scope":"reachable Git blobs from fetched refs and HEAD","blobs":counts["blobs"],"pattern_matches":counts["matches"],"reviewed_test_matches":counts["reviewed_test_matches"],"findings":hits[:100],"truncated":len(hits)>100}, indent=2))
     return 1 if hits else 0
 
 if __name__ == "__main__":

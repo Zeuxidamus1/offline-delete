@@ -22,7 +22,7 @@ test('private Gmail connector starts OAuth only for the intended mailbox and sco
  assert.equal(url.searchParams.get('code_challenge'),challenge);
 });
 test('Google refresh token is authenticated and encrypted before storage',async()=>{
- const mockSecret='GOCSPX-long-test-secret-that-is-not-real';
+ const mockSecret='fictional-encryption-test-secret-not-an-oauth-credential';
  const token='test-refresh-token-for-encryption-only';
  const {ciphertext,iv}=await encryptRefreshToken(token,mockSecret);
  assert.notEqual(ciphertext,token);
