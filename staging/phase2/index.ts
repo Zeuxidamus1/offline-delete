@@ -20,7 +20,7 @@ Deno.serve(async req=>{
  const db=createClient(url,service,{auth:{persistSession:false}});
  const allow=await db.from("staging_phase2_allowed_users").select("user_id").eq("user_id",user.id).maybeSingle();
  if(allow.error||!allow.data)return reply({error:"Fictional test account required"},403);
- const {data:m,error:me}=await db.from("customer_memberships").select("id,user_id,plan_code,status,stripe_subscription_id,stripe_customer_id,current_period_end").eq("user_id",user.id).eq("plan_code",plan).maybeSingle();
+ const {data:m,error:me}=await db.from("customer_memberships").select("id,user_id,plan_code,status,stripe_subscription_id,stripe_customer_id,current_period_end").eq("user_id",user.id).eq("plan_code",plan).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(1).maybeSingle();
  if(me)return reply({error:"Membership history unavailable"},503);
  if(!m)return reply({error:"Fictional membership history required"},403);
  const serviceEligible=m.status==="active"&&Number.isFinite(Date.parse(m.current_period_end||""))&&Date.parse(m.current_period_end)>Date.now()&&!!m.stripe_subscription_id&&!!m.stripe_customer_id;
@@ -29,10 +29,12 @@ Deno.serve(async req=>{
  if(req.method==="GET"){
   const tasks=cr.data?await db.from("subscription_site_tasks").select("site_slug,status").eq("case_id",cr.data.id).eq("user_id",user.id):{data:[],error:null};
   if(tasks.error)return reply({error:"Tasks unavailable"},503);
-  const refunds=await db.from("subscription_refund_requests").select("eligibility,status,charge_timestamp,requested_at,updated_at").eq("user_id",user.id).eq("stripe_subscription_id",m.stripe_subscription_id).order("requested_at",{ascending:false}).limit(100);
+  const refunds=await db.from("subscription_refund_requests").select("eligibility,status,charge_timestamp,requested_at,updated_at").eq("user_id",user.id).order("requested_at",{ascending:false}).limit(100);
   if(refunds.error)return reply({error:"Billing history unavailable"},503);
+  const history=await db.from("subscription_cases").select("case_number,status,created_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(100);
+  if(history.error)return reply({error:"Case history unavailable"},503);
   const names:Record<string,string>={"fixture-alpha":"Fictional Directory Alpha","fixture-beta":"Fictional Directory Beta"};
-  return reply({sandbox:true,plan:plan==="plus_monthly"?"Plus Monthly":"Basic Monthly",membership_status:m.status,service_eligible:serviceEligible,refund_history:refunds.data||[],renewal:m.current_period_end,consent_version:"subscription-removal-v1",consent_text:consent,authorized:!!ar.data&&!ar.data.revoked_at,case_number:cr.data?.case_number??null,case_status:cr.data?.status??null,tasks:(tasks.data||[]).map((t:any)=>({provider:names[t.site_slug]||"Synthetic fixture",status:t.status})),pdf_available:serviceEligible&&!!ar.data&&!ar.data.revoked_at&&!!cr.data&&["awaiting_review","active"].includes(cr.data.status)});
+  return reply({sandbox:true,plan:plan==="plus_monthly"?"Plus Monthly":"Basic Monthly",membership_status:m.status,service_eligible:serviceEligible,resubscribe_eligible:plan==="plus_monthly"&&m.status==="canceled",case_history:history.data||[],refund_history:refunds.data||[],renewal:m.current_period_end,consent_version:"subscription-removal-v1",consent_text:consent,authorized:!!ar.data&&!ar.data.revoked_at,case_number:cr.data?.case_number??null,case_status:cr.data?.status??null,tasks:(tasks.data||[]).map((t:any)=>({provider:names[t.site_slug]||"Synthetic fixture",status:t.status})),pdf_available:serviceEligible&&!!ar.data&&!ar.data.revoked_at&&!!cr.data&&["awaiting_review","active"].includes(cr.data.status)});
  }
  if(Number(req.headers.get("content-length")||0)>2048)return reply({error:"Invalid request"},413);
  const raw=await req.text();if(raw.length>2048)return reply({error:"Invalid request"},413);
@@ -41,9 +43,7 @@ Deno.serve(async req=>{
  // Historical reads are account-owned, not paid services. They never contact a provider or Stripe.
  if(body.action==="list_custom"){
   if(plan!=="plus_monthly")return reply({error:"Plus membership is required"},403);
-  const c=cr.data;
-  if(!c)return reply({sandbox:true,requests:[]});
-  const q=await db.from("subscription_custom_requests").select("listing_url,site_name,status,created_at,submitted_at,verified_at").eq("case_id",c.id).eq("user_id",user.id).order("created_at",{ascending:false}).limit(200);
+  const q=await db.from("subscription_custom_requests").select("listing_url,site_name,status,created_at,submitted_at,verified_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(200);
   return q.error?reply({error:"Custom requests unavailable"},503):reply({sandbox:true,requests:q.data||[]});
  }
  if(!serviceEligible)return reply({error:"Active membership required for paid services"},403);
