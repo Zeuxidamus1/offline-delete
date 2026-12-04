@@ -63,6 +63,7 @@ begin
  update public.subscription_custom_requests set status=next_state,updated_at=now(),
  provider_reference=case when p_action='receipt' then 'fixture:custom-receipt:'||p_event::text else provider_reference end,
  verification_reference=case when p_action='absence' then 'fixture:custom-absence:'||p_event::text else verification_reference end,
+ submitted_at=case when p_action='receipt' then now() else submitted_at end,
  verified_at=case when p_action='absence' then now() else verified_at end where id=r.id;
  insert into public.staging_custom_review_events(request_id,event_id,operator_id,old_state,new_state) values(r.id,p_event,p_operator,r.status,next_state);
  return jsonb_build_object('sandbox',true,'status',next_state,'duplicate',false,'external_requests',0);

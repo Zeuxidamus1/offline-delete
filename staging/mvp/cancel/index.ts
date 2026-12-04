@@ -1,6 +1,6 @@
 import {createClient} from "npm:@supabase/supabase-js@2.119.2";
 import {refundDecision,mostRecentPaidInvoice} from "./refund-policy.mjs";
-import {cancellationPreview} from "./billing-preview.mjs";
+import {cancellationPreview,recordedRefundPreview} from "./billing-preview.mjs";
 // STAGING ONLY. Exact fictional Plus account; no real billing or email.
 const cors={"Access-Control-Allow-Origin":"null","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"GET,POST,OPTIONS"};
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json","Cache-Control":"no-store"}});
@@ -78,7 +78,31 @@ Deno.serve(async request=>{
   if(!Array.isArray(invoices.data)||invoices.has_more===true)
    return reply({error:"Unable to verify your complete billing history. Contact support@privacyducks.com."},503);
   const latest=mostRecentPaidInvoice(invoices.data,subId);
-  if(input.action==="preview")return final({...cancellationPreview({subscription:sub,invoices:invoices.data,now}),plan:"plus_monthly",status:sub.status,case_preserved:true});
+  if(input.action==="preview"){
+   const preview=cancellationPreview({subscription:sub,invoices:invoices.data,now});
+   // Read only: check saved refund history and verify referenced Stripe refunds.
+   const {data:records,error:historyError}=await db.from("subscription_refund_requests")
+    .select("user_id,stripe_subscription_id,stripe_invoice_id,stripe_refund_id,status")
+    .eq("stripe_subscription_id",subId);
+   if(historyError||!Array.isArray(records))return reply({error:"Unable to verify refund history"},503);
+   const reviewed=[];
+   for(const row of records){
+    const inv=invoices.data.find((i:any)=>i.id===row.stripe_invoice_id);
+    if(row.user_id!==user.id||row.stripe_subscription_id!==subId||!inv||inv.customer!==sub.customer||
+       !mostRecentPaidInvoice([inv],subId)||inv.currency!=="usd"||inv.amount_paid!==1999)
+     return reply({error:"Refund history ownership or invoice mismatch"},409);
+    let state="review_required";
+    if(row.stripe_refund_id){
+     const remote:any=await stripe("refunds/"+encodeURIComponent(row.stripe_refund_id),key);
+     if(remote.object!=="refund"||remote.id!==row.stripe_refund_id||remote.metadata?.subscription_id!==subId||
+        remote.metadata?.invoice_id!==inv.id||remote.currency!=="usd"||remote.amount!==inv.amount_paid)
+      return reply({error:"Refund verification failed"},503);
+     state=remote.status==="succeeded"?"succeeded":remote.status==="pending"?"submitted":"review_required";
+    }
+    reviewed.push({invoice_id:inv.id,status:state});
+   }
+   return final({...recordedRefundPreview(preview,{subscription:sub,invoices:invoices.data,records:reviewed}),plan:"plus_monthly",status:sub.status,case_preserved:true});
+  }
   // Re-verify real sandbox evidence on explicit cancellation; no live access.
   if(!latest||latest.currency!=="usd"||latest.customer!==sub.customer||latest.amount_paid!==1999)return reply({error:"Expected verified Plus test invoice required"},409);
   // A short calendar month can generate an initial and renewal payment within

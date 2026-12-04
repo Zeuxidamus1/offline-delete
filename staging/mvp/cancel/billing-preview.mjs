@@ -15,3 +15,15 @@ export function membershipPreview(sub,expectedPrice){
  if(status==="trialing"||(status==="active"&&!paid))status="incomplete";
  return {status,fulfillment_allowed:status==="active"&&paid,writes:0};
 }
+
+// Any existing refund history blocks another automated confirmation in this preview.
+// Multiple payments or incomplete/failed refund evidence must go to support review.
+export function recordedRefundPreview(preview,{subscription,invoices,records}){
+ if(!Array.isArray(records))throw Error("Refund history required");
+ if(!records.length)return {...preview,can_confirm:preview.action!=="already_canceled"||preview.refund_status==="eligible_preview"};
+ const paid=invoices.filter(i=>mostRecentPaidInvoice([i],subscription.id));
+ const single=subscription.status==="canceled"&&paid.length===1&&records.length===1&&paid[0].id===records[0].invoice_id;
+ const state=single&&["succeeded","submitted"].includes(records[0].status)?records[0].status:"review_required";
+ return {...preview,refund_status:state,eligible_invoice_count:0,refund_cents:0,can_confirm:false,
+ message:state==="succeeded"?"Your subscription is canceled. Your refund was confirmed by Stripe.":state==="submitted"?"Your subscription is canceled. Your refund is processing.":"Existing refund history requires support review. No further automatic refund is offered."};
+}
