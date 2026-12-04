@@ -38,9 +38,16 @@ jobs:
           node --check automation/spydialer-review-adapter.mjs
           node --check automation/spydialer-fixture.mjs
       - name: Install pinned Playwright package for isolated fixture
-        run: npm install --prefix automation --no-package-lock --ignore-scripts --no-audit --no-fund
+        run: npm ci --prefix automation --ignore-scripts --no-audit --no-fund
       - name: Install Chromium on CI runner
         run: cd automation && npx playwright install --with-deps chromium
+      - name: Build isolated website preview and exercise CSP
+        env:
+          SUPABASE_URL: https://csp-fixture.supabase.co
+          SUPABASE_PUBLISHABLE_KEY: sb_publishable_preview_only_no_live_connection
+        run: |
+          node build-pages.mjs
+          node automation/csp-fixture.mjs
       - name: Exercise fictional HTTPS form with all outbound browser requests mocked
         run: cd automation && node browser-worker-runner.mjs --fixture
       - name: Exercise fictional Spy Dialer authorized-agent first-stage form

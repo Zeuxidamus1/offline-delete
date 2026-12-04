@@ -39,11 +39,33 @@ jobs:
           print(json.dumps({"dependency_counts":report["metadata"].get("dependencies"),"severity_counts":report["metadata"].get("vulnerabilities"),"advisories":[{"package":name,"severity":v.get("severity"),"direct":v.get("isDirect")} for name,v in report.get("vulnerabilities",{}).items()]},indent=2))
           sys.exit(int(sys.argv[2]))
           PY
-      - name: Check worker dependency reproducibility
+      - name: Verify worker tarball integrity metadata against npm registry
         if: always()
         run: |
-          if test -f automation/package-lock.json; then
-            echo "Worker lockfile present; run a separate worker dependency audit before release."
-          else
-            echo "Worker lockfile missing: dependency audit does not cover Playwright transitive dependencies."
-          fi
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          const lock=JSON.parse(fs.readFileSync('automation/package-lock.json','utf8'));
+          for(const [path,entry] of Object.entries(lock.packages)){
+            if(!path)continue;
+            const name=path.replace(/^node_modules\//,'');
+            const dist=JSON.parse(execFileSync('npm',['view',name+'@'+entry.version,'dist','--json','--registry=https://registry.npmjs.org'],{encoding:'utf8'}));
+            if(dist.integrity!==entry.integrity||dist.tarball!==entry.resolved)throw Error('Integrity metadata mismatch: '+name);
+            console.log('Registry integrity verified: '+name+'@'+entry.version);
+          }
+          JS
+      - name: Audit locked browser worker dependencies
+        if: always()
+        run: |
+          set +e
+          npm audit --prefix automation --package-lock-only --ignore-scripts --json > "$RUNNER_TEMP/privacyducks-worker-audit.json"
+          result=$?
+          python3 - "$RUNNER_TEMP/privacyducks-worker-audit.json" "$result" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f: report=json.load(f)
+          if "error" in report or "metadata" not in report:
+              print("Worker dependency audit unavailable or incomplete")
+              sys.exit(2)
+          print(json.dumps({"dependency_counts":report["metadata"].get("dependencies"),"severity_counts":report["metadata"].get("vulnerabilities"),"advisories":[{"package":name,"severity":v.get("severity"),"direct":v.get("isDirect")} for name,v in report.get("vulnerabilities",{}).items()]},indent=2))
+          sys.exit(int(sys.argv[2]))
+          PY

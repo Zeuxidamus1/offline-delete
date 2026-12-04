@@ -15,6 +15,7 @@ function page(name, title, header, content) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' ${SUPABASE_URL} ${SUPABASE_URL.replace('https:','wss:')}; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'; media-src 'none'">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" type="image/webp" href="./privacyducks.webp?v=${assetVersion}">
 <title>${title}</title>
