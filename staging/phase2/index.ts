@@ -63,9 +63,23 @@ Deno.serve(async req=>{
   const c=cr.data,a=ar.data;
   if(!c||!a||!authorized||c.authorization_id!==a.id||c.status!=="active")return reply({error:"Active authorized case required"},409);
   if(typeof body.listing_url!=="string"||!/^https:\/\/custom\.example\.invalid\/listing\/[a-z0-9-]{1,64}$/.test(body.listing_url))return reply({error:"Use a fictional custom.example.invalid listing URL only"},400);
-  const start=Number(s.current_period_start||s.items?.data?.[0]?.current_period_start),end=Number(s.current_period_end||s.items?.data?.[0]?.current_period_end),now=Math.floor(Date.now()/1000);
+  const start=Number(s.current_period_start||s.items?.data?.[0]?.current_period_start),end=Number(s.current_period_end||s.items?.data?.[0]?.current_period_end);
+  let now=Math.floor(Date.now()/1000), simulated=false;
+  if(renewalFixture){
+   // Only the exact isolated test subscription can use a Stripe-supplied clock.
+   const clockId=s.test_clock;
+   if(typeof clockId!=="string"||!/^clock_[A-Za-z0-9]+$/.test(clockId))return reply({error:"Dedicated test clock required"},409);
+   const clockRes=await fetch("https://api.stripe.com/v1/test_helpers/test_clocks/"+encodeURIComponent(clockId),{headers:{Authorization:"Bearer "+key,"Stripe-Version":"2025-02-24.acacia"},signal:AbortSignal.timeout(10000)});
+   if(!clockRes.ok)return reply({error:"Stripe test clock verification unavailable"},503);
+   const clock=await clockRes.json();
+   if(clock.id!==clockId||clock.object!=="test_helpers.test_clock"||clock.livemode!==false||clock.status!=="ready"||!Number.isSafeInteger(clock.frozen_time))return reply({error:"Test clock is not ready or verified"},409);
+   const inv=s.latest_invoice;
+   if(inv.livemode!==false||inv.customer!==s.customer||(inv.subscription!==s.id&&inv.parent?.subscription_details?.subscription!==s.id))return reply({error:"Renewal invoice ownership mismatch"},403);
+   now=clock.frozen_time;simulated=true;
+  }else if(s.test_clock){return reply({error:"Test clock not allowed for this account"},403);}
   if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<=0||end<=start||now<start||now>=end)return reply({error:"Cannot verify current billing period"},503);
-  const q=await db.rpc("staging_submit_custom",{p_user:user.id,p_case:c.id,p_url:body.listing_url,p_start:new Date(start*1000).toISOString(),p_end:new Date(end*1000).toISOString()});
+  const args={p_user:user.id,p_case:c.id,p_url:body.listing_url,p_start:new Date(start*1000).toISOString(),p_end:new Date(end*1000).toISOString()};
+  const q=simulated?await db.rpc("staging_submit_renewal_custom",{...args,p_simulated_now:new Date(now*1000).toISOString()}):await db.rpc("staging_submit_custom",args);
   if(q.error)return reply({error:"Request blocked, duplicate listing, or five-review billing-period limit reached"},409);
   return reply(q.data);
  }
