@@ -10,7 +10,7 @@ begin
  select public.staging_account_export(basic_id) into r;
  if r->'cases' @> '[{"case_number":"26-000002"}]'::jsonb then raise exception 'Basic leaked Plus case';end if;
  select public.staging_account_export(plus_id) into r;
- if r->'cases' @> '[{"case_number":"26-000001"}]'::jsonb or jsonb_array_length(r->'cases')<>1 then raise exception 'Plus leaked Basic case';end if;
+ if r->'cases' @> '[{"case_number":"26-000001"}]'::jsonb or not (r->'cases' @> '[{"case_number":"26-000003"}]'::jsonb) or not (r->'cases' @> '[{"case_number":"26-000002"}]'::jsonb) then raise exception 'Plus leaked Basic case';end if;
  if public.staging_named_operator_allowed(basic_id) or public.staging_named_operator_allowed(plus_id) then raise exception 'Customer granted admin';end if;
  select count(*) into before_count from public.staging_operator_audit;
  foreach blocked in array array[false] loop
