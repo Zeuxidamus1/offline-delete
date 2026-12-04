@@ -1,7 +1,8 @@
 import {createClient} from "npm:@supabase/supabase-js@2.119.2";
 import {refundDecision,mostRecentPaidInvoice} from "./refund-policy.mjs";
 import {cancellationPreview,recordedRefundPreview} from "./billing-preview.mjs";
-// STAGING ONLY. Exact fictional Plus account; no real billing or email.
+import {mixedRefundReview} from "./mixed-refund-review.mjs";
+// STAGING ONLY. Exact fictional accounts; no live billing or email.
 const cors={"Access-Control-Allow-Origin":"null","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"GET,POST,OPTIONS"};
 const reply=(body:unknown,status=200)=>new Response(JSON.stringify(body),{status,headers:{...cors,"Content-Type":"application/json","Cache-Control":"no-store"}});
 async function stripe(path:string,key:string,method:"GET"|"POST"|"DELETE"="GET",body?:URLSearchParams,idem?:string){
@@ -25,13 +26,13 @@ Deno.serve(async request=>{
  const raw=await request.text();if(raw.length>500)return reply({error:"Invalid request"},413);
  let input:any;try{input=JSON.parse(raw)}catch{return reply({error:"Invalid request"},400);}
  if(!input||!["preview","cancel"].includes(input.action))return reply({error:"Unknown action"},400);
- if(input.action==="cancel"&&input.confirmation!=="CANCEL FICTIONAL PLUS")return reply({error:"Explicit sandbox cancellation confirmation required"},400);
+ if(input.action==="cancel"&&!["CANCEL FICTIONAL PLUS","CANCEL FICTIONAL BASIC"].includes(input.confirmation))return reply({error:"Explicit sandbox cancellation confirmation required"},400);
  const token=request.headers.get("authorization")?.replace(/^Bearer\s+/i,"");
  if(!token)return reply({error:"Sign in required"},401);
  const auth=createClient(url,anon,{auth:{persistSession:false}});
  const {data:{user},error:authErr}=await auth.auth.getUser(token);
  if(authErr||!user||user.is_anonymous||!user.email_confirmed_at)return reply({error:"Sign in required"},401);
- if(user.id!=="7f4eeec2-a95a-4d72-9b61-d08e4d5d7398"||user.email!=="test.plus@example.com")return reply({error:"Only the designated fictional Plus account is permitted"},403);
+ if(!((user.id==="7f4eeec2-a95a-4d72-9b61-d08e4d5d7398"&&user.email==="test.plus@example.com")||(user.id==="33abdba2-1d4a-4a06-bf4e-521c878007c8"&&user.email==="test.basic@example.com")))return reply({error:"Only designated fictional accounts are permitted"},403);
  const db=createClient(url,service,{auth:{persistSession:false}});
  const allowed=await db.from("staging_phase2_allowed_users").select("user_id").eq("user_id",user.id).maybeSingle();
  if(allowed.error||!allowed.data)return reply({error:"Fictional account not allowed"},403);
@@ -44,12 +45,16 @@ Deno.serve(async request=>{
  const membership=(members||[]).find((m:any)=>m.stripe_subscription_id&&
   ["active","trialing","past_due","unpaid","incomplete"].includes(m.status))||
   (members||[]).find((m:any)=>m.stripe_subscription_id&&m.status==="canceled");
- if(!membership||membership.plan_code!=="plus_monthly"||(members||[]).filter((m:any)=>["active","trialing","past_due","unpaid","incomplete"].includes(m.status)).length>1)return reply({error:"Unambiguous fictional Plus membership required"},409);
+ if(!membership||!["basic_monthly","plus_monthly"].includes(membership.plan_code)||(members||[]).filter((m:any)=>["active","trialing","past_due","unpaid","incomplete"].includes(m.status)).length>1)return reply({error:"Unambiguous fictional membership required"},409);
  const subId=membership.stripe_subscription_id as string;
+ const plan=membership.plan_code,expectedCents=plan==="plus_monthly"?1999:1299,confirmation=plan==="plus_monthly"?"CANCEL FICTIONAL PLUS":"CANCEL FICTIONAL BASIC";
+ if(input.action==="cancel"&&input.confirmation!==confirmation)return reply({error:"Current-plan cancellation confirmation required"},400);
+ const pending=await db.from("staging_plan_change_journal").select("id").eq("user_id",user.id).eq("membership_id",membership.id).in("state",["applying","review_required"]).limit(1);
+ if(pending.error||pending.data?.length)return reply({error:"Resolve pending plan change before cancellation"},409);
  try{
   const sub:any=await stripe("subscriptions/"+encodeURIComponent(subId),key);
   if(sub.id!==subId||sub.metadata?.user_id!==user.id||sub.customer!==membership.stripe_customer_id||
-     sub.livemode!==false||sub.metadata?.plan_code!=="plus_monthly"||sub.items?.data?.length!==1||sub.items.data[0]?.quantity!==1||sub.items.data[0]?.price?.id!==Deno.env.get("STRIPE_PLUS_MONTHLY_PRICE_ID")||sub.items.data[0]?.price?.unit_amount!==1999)
+     sub.livemode!==false||sub.metadata?.plan_code!==plan||sub.items?.data?.length!==1||sub.items.data[0]?.quantity!==1||sub.items.data[0]?.price?.id!==Deno.env.get(plan==="plus_monthly"?"STRIPE_PLUS_MONTHLY_PRICE_ID":"STRIPE_BASIC_MONTHLY_PRICE_ID")||sub.items.data[0]?.price?.unit_amount!==expectedCents)
    return reply({error:"Subscription account mismatch"},409);
   const alreadyCanceled=sub.status==="canceled";
   async function cancelImmediately(){
@@ -78,6 +83,22 @@ Deno.serve(async request=>{
   if(!Array.isArray(invoices.data)||invoices.has_more===true)
    return reply({error:"Unable to verify your complete billing history. Contact support@privacyducks.com."},503);
   const latest=mostRecentPaidInvoice(invoices.data,subId);
+  const history=await db.from("subscription_refund_requests").select("user_id,stripe_subscription_id,stripe_invoice_id,status").eq("user_id",user.id).eq("stripe_subscription_id",subId);
+  if(history.error||!Array.isArray(history.data))return reply({error:"Refund history unavailable"},503);
+  const mixed=mixedRefundReview({subscription:sub,invoices:invoices.data,now,expectedCents,records:history.data.map((r:any)=>({invoice_id:r.stripe_invoice_id,status:r.status}))});
+  if(mixed.complex){
+   const message="Plan changes or credits require individual refund review. No automatic cash refund will be issued. Cancellation stops future renewal; eligible refunds remain subject to support review.";
+   if(input.action==="preview")return final({mode:"preview_only",writes:0,action:alreadyCanceled?"already_canceled":"cancel_at_period_end",refund_status:"review_required",refund_cents:null,eligible_invoice_count:mixed.candidates.length,category:"manual_review",can_confirm:!alreadyCanceled||mixed.candidates.length>0,plan,status:sub.status,case_preserved:true,message});
+   for(const inv of mixed.candidates){
+    const saved=await db.from("subscription_refund_requests").upsert({user_id:user.id,stripe_subscription_id:subId,stripe_invoice_id:inv.invoice_id,eligibility:inv.category,status:"review_required",charge_timestamp:inv.charged_at},{onConflict:"stripe_invoice_id",ignoreDuplicates:true});
+    if(saved.error)return reply({error:"Unable to record refund review"},503);
+   }
+   if(!alreadyCanceled&&!sub.cancel_at_period_end){
+    const scheduled=await stripe("subscriptions/"+encodeURIComponent(subId),key,"POST",new URLSearchParams({cancel_at_period_end:"true"}),"pd-cancel-at-end-v1-"+subId);
+    if(scheduled.id!==subId||scheduled.livemode!==false||scheduled.customer!==sub.customer||scheduled.cancel_at_period_end!==true)throw Error("Renewal cancellation response unverified");
+   }
+   return final({canceled:true,refund_status:"review_required",message});
+  }
   if(input.action==="preview"){
    const preview=cancellationPreview({subscription:sub,invoices:invoices.data,now});
    // Read only: check saved refund history and verify referenced Stripe refunds.
@@ -89,7 +110,7 @@ Deno.serve(async request=>{
    for(const row of records){
     const inv=invoices.data.find((i:any)=>i.id===row.stripe_invoice_id);
     if(row.user_id!==user.id||row.stripe_subscription_id!==subId||!inv||inv.customer!==sub.customer||
-       !mostRecentPaidInvoice([inv],subId)||inv.currency!=="usd"||inv.amount_paid!==1999)
+       !mostRecentPaidInvoice([inv],subId)||inv.currency!=="usd"||inv.amount_paid!==expectedCents)
      return reply({error:"Refund history ownership or invoice mismatch"},409);
     let state="review_required";
     if(row.stripe_refund_id){
@@ -101,10 +122,10 @@ Deno.serve(async request=>{
     }
     reviewed.push({invoice_id:inv.id,status:state});
    }
-   return final({...recordedRefundPreview(preview,{subscription:sub,invoices:invoices.data,records:reviewed}),plan:"plus_monthly",status:sub.status,case_preserved:true});
+   return final({...recordedRefundPreview(preview,{subscription:sub,invoices:invoices.data,records:reviewed}),plan,status:sub.status,case_preserved:true});
   }
   // Re-verify real sandbox evidence on explicit cancellation; no live access.
-  if(!latest||latest.currency!=="usd"||latest.customer!==sub.customer||latest.amount_paid!==1999)return reply({error:"Expected verified Plus test invoice required"},409);
+  if(!latest||latest.currency!=="usd"||latest.customer!==sub.customer||latest.amount_paid!==expectedCents)return reply({error:"Expected verified test invoice required"},409);
   // A short calendar month can generate an initial and renewal payment within
   // the first 30 days. Both may qualify. Never silently refund only one.
   const overlapping=invoices.data.filter((inv:any)=>inv.id!==latest?.id&&
@@ -192,7 +213,7 @@ Deno.serve(async request=>{
      .eq("stripe_invoice_id",latest.id).eq("user_id",user.id).is("stripe_refund_id",null);
    return final({canceled:true,refund_status:"review_required",message});
   };
-  if(input.confirmation!=="CANCEL FICTIONAL PLUS")
+  if(input.confirmation!==confirmation)
    return manual("Your subscription is canceled. Your eligible refund has been recorded for support processing.");
   let paymentIntent:string|null=typeof latest.payment_intent==="string"?latest.payment_intent:null;
   try{
