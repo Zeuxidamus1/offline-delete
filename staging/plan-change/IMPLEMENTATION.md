@@ -16,3 +16,8 @@ The two authenticated Stripe invoice previews passed manually: Plus to Basic, -7
 6. Run rolled-back database tests and authenticated Stripe test-mode browser acceptance, including declined payment, repeat confirmation, recovery after network failure, downgrade credit, and refund after plan change.
 
 No journal migration or mutation handler is deployed. Existing staging preview stays read-only, and no production changes or Stripe subscription modifications were performed.
+
+## Follow-up checkpoint
+- Applied staging-only authorization foundation migration (journal, atomic claim/reconciliation and eight effective-plan fulfillment guards). Before applying, a transaction test exercised both directions, unchanged original signatures/cases, wrong quote, duplicate claims, idempotent completion, downgrade custom-work restriction, and client role grants; rolled back. After migration, verified empty journal, RLS enabled, denied client privileges, and two authorized active cases.
+- Updated customer API and both portals to use the current membership plan; added signed addenda PDF support. Committed mixed-invoice refund review classification and cancellation integration for both fictional plans; proration credits never cause automatic refunds. These Edge Function changes remain undeployed until regression results pass.
+- Actual confirmed change endpoint and webhook reconciliation are not connected. Keep Stripe plan mutation disabled until concurrency, quote persistence, reconciliation, failure and cancellation/refund acceptance tests pass. No billing records were modified by this work.
