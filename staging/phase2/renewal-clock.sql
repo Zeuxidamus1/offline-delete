@@ -5,7 +5,7 @@ CREATE OR REPLACE FUNCTION public.staging_submit_renewal_custom(p_user uuid, p_c
 AS $function$
 declare cid uuid; slot_number integer; rid uuid;
 begin
- if p_user is distinct from '08832044-254c-4b5c-aef1-8fb89435537e'::uuid or p_simulated_now is null or p_start is null or p_end is null or p_simulated_now<now() or p_simulated_now>now()+interval '120 days' then raise exception 'Dedicated simulated renewal required';end if;
+ if p_user is distinct from '08832044-254c-4b5c-aef1-8fb89435537e'::uuid or p_simulated_now is null or p_start is null or p_end is null or p_simulated_now<now()-interval '30 days' or p_simulated_now>now()+interval '120 days' then raise exception 'Dedicated simulated renewal required';end if;
  if not exists(select 1 from public.staging_phase2_allowed_users where user_id=p_user) then raise exception 'Plus membership required';end if;
  if p_url is null or p_url !~ '^https://custom[.]example[.]invalid/listing/[a-z0-9-]{1,64}$' then raise exception 'Fictional URL required';end if;
  perform pg_catalog.pg_advisory_xact_lock(71932,1);
