@@ -30,3 +30,12 @@ export function quoteFromJournal(j){
  const seconds=t=>Date.parse(t)/1000;
  return {from:j.old_plan,to:j.new_plan,subscriptionId:j.subscription_id,itemId:j.subscription_item_id,customerId:j.stripe_customer_id,userId:j.user_id,periodStart:seconds(j.period_start),periodEnd:seconds(j.period_end),quotedAt:seconds(j.quoted_at),amountDue:j.amount_due_cents,proration:j.proration_cents,requestId:j.id,invoiceId:j.prior_invoice_id};
 }
+
+// Reconcile only exact paid invoice evidence. A zero-dollar invoice is not a cash refund.
+export function verifyPlanChangeInvoice(quote,invoice){
+ const belongs=invoice?.subscription===quote.subscriptionId||invoice?.parent?.subscription_details?.subscription===quote.subscriptionId;
+ if(!belongs||invoice.livemode!==false||invoice.customer!==quote.customerId||invoice.currency!=="usd"||invoice.status!=="paid"||invoice.paid!==true||!/^in_[A-Za-z0-9]+$/.test(invoice.id)||invoice.id===quote.invoiceId||invoice.billing_reason!=="subscription_update"||invoice.amount_paid!==quote.amountDue||invoice.lines?.has_more!==false||!Array.isArray(invoice.lines.data))throw Error("Plan change invoice needs review");
+ const lines=invoice.lines.data.filter(l=>(l.proration===true||l.parent?.subscription_item_details?.proration===true)&&l.period?.start===quote.quotedAt);
+ if(!lines.length||lines.some(l=>!Number.isSafeInteger(l.amount)||l.currency!=="usd")||lines.reduce((n,l)=>n+l.amount,0)!==quote.proration)throw Error("Proration amount needs review");
+ return true;
+}
