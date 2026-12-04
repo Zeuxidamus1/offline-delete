@@ -5,3 +5,5 @@
 - Invalid or unknown headers quarantined; duplicate/conflicting message handling; terminal reviewed/dismissed states. SQL service-only and RLS enabled. Existing synthetic intake remains separate for backwards-compatible test evidence.
 - A real Gmail transport requires a separately approved read-only mailbox configuration and authenticated push delivery, safe sender/recipient validation, pagination/cursor recovery, and provider-specific verified sender rules. Current fixture authentication string is synthetic only and must never be used as a production DMARC parser or authorization boundary.
 - No provider coverage or billing changes. Actual browser MFA acceptance and real transport still pending.
+
+The updated staging administrator dashboard includes a manual fixture candidate button, refresh, explicit match checkbox and dismiss. Existing snapshot and case controls remain unchanged. SQL test passed with both existing fictional accounts; rollback left zero new candidate rows. The deployed named operator endpoint includes the new actions.
