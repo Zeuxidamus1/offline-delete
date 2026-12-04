@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 const html=readFileSync(new URL('../pages-dist/index.html',import.meta.url),'utf8');
 const policy=html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1];
 assert.ok(policy?.includes("script-src 'self'"));
-assert.ok(policy.includes("https://csp-fixture.supabase.co"));
+assert.ok(policy.includes("https://cspfixture.supabase.co"));
 const browser=await chromium.launch({headless:true});
 try{
  const page=await browser.newPage();
@@ -18,8 +18,8 @@ try{
  await page.route('**/*',async route=>{
   const u=new URL(route.request().url());hits.push(u.origin+u.pathname);
   if(u.href==='https://site.example.invalid/')return route.fulfill({contentType:'text/html',body:doc});
-  if(u.href==='https://site.example.invalid/allowed.js')return route.fulfill({contentType:'application/javascript',body:"window.allowedExecuted=true; fetch('https://csp-fixture.supabase.co/fixture').then(r=>r.json()).then(()=>window.allowedConnect=true);fetch('https://blocked.example.invalid/exfil').catch(()=>window.blockedConnect=true);"});
-  if(u.href==='https://csp-fixture.supabase.co/fixture')return route.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'https://site.example.invalid'},body:'{}'});
+  if(u.href==='https://site.example.invalid/allowed.js')return route.fulfill({contentType:'application/javascript',body:"window.allowedExecuted=true; fetch('https://cspfixture.supabase.co/fixture').then(r=>r.json()).then(()=>window.allowedConnect=true);fetch('https://blocked.example.invalid/exfil').catch(()=>window.blockedConnect=true);"});
+  if(u.href==='https://cspfixture.supabase.co/fixture')return route.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'https://site.example.invalid'},body:'{}'});
   return route.abort();
  });
  await page.goto('https://site.example.invalid/');

@@ -43,7 +43,7 @@ jobs:
         run: cd automation && npx playwright install --with-deps chromium
       - name: Build isolated website preview and exercise CSP
         env:
-          SUPABASE_URL: https://csp-fixture.supabase.co
+          SUPABASE_URL: https://cspfixture.supabase.co
           SUPABASE_PUBLISHABLE_KEY: sb_publishable_preview_only_no_live_connection
         run: |
           node build-pages.mjs
