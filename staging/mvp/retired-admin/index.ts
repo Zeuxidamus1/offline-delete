@@ -1,0 +1,2 @@
+// STAGING ONLY: former shared-token administrative endpoints permanently retired.
+Deno.serve(()=>new Response(JSON.stringify({error:"Retired staging endpoint; use the named MFA administrator dashboard"}),{status:410,headers:{"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Access-Control-Allow-Origin":"null","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-staging-check-token","Access-Control-Allow-Methods":"POST,OPTIONS"}}));
