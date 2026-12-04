@@ -198,7 +198,7 @@ Deno.serve(async request=>{
   if(existing?.stripe_customer_id&&existing.stripe_customer_id!==sub.customer)
    return respond({error:"Stripe customer mismatch"},409);
   const invoice:any=sub.latest_invoice;
-  const paidInvoice=invoice&&typeof invoice==="object"&&invoice.status==="paid"&&invoice.paid===true;
+  const paidInvoice=invoice&&typeof invoice==="object"&&invoice.status==="paid"&&invoice.paid===true&&invoice.livemode===false&&invoice.customer===sub.customer&&(invoice.subscription===subscriptionId||invoice.parent?.subscription_details?.subscription===subscriptionId);
   let status=String(sub.status);
   if(!["incomplete","trialing","active","past_due","unpaid","canceled"].includes(status))
    status="incomplete";
@@ -231,9 +231,10 @@ Deno.serve(async request=>{
   if(!monitorMembershipError&&monitorMembership?.id){
     await reconcileMonthlyMonitoring(db,userId,monitorMembership.id,status==="active");
   }
-  // A lapsed or canceled subscription cannot keep an active subscription case.
-  // Preserve the history and case number, but stop pending work.
-  if(["canceled","unpaid"].includes(status)){
+  // A failed renewal suspends paid work through membership status, not case cancellation.
+  // Preserve the original authorized case for recovery after verified payment.
+  // Only terminal cancellation closes the case.
+  if(status==="canceled"){
    const {data:member,error:memberLookupError}=await db.from("customer_memberships")
      .select("id").eq("stripe_subscription_id",subscriptionId).eq("user_id",userId).maybeSingle();
    if(memberLookupError||!member)return respond({error:"Cannot verify canceled case ownership"},503);
