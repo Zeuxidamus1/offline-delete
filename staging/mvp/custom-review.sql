@@ -41,7 +41,7 @@ begin
  perform pg_catalog.pg_advisory_xact_lock(71932,1);
  select * into prev from public.staging_custom_review_events where event_id=p_event;
  if found then
-  if prev.operator_id<>p_operator or prev.request_id<>p_request or prev.old_state<>p_expected or prev.new_state is distinct from case p_action when 'accept' then 'research_needed' when 'reject' then 'rejected' when 'prepare' then 'manual_action' when 'receipt' then 'submitted' when 'absence' then 'verified_removed' when 'unable' then 'unable_to_verify' else null end then raise exception 'Conflicting review event';end if;
+  if prev.operator_id<>p_operator or prev.request_id<>p_request or prev.old_state<>p_expected or prev.new_state is distinct from (case p_action when 'accept' then 'research_needed' when 'reject' then 'rejected' when 'prepare' then 'manual_action' when 'receipt' then 'submitted' when 'absence' then 'verified_removed' when 'unable' then 'unable_to_verify' else null end) then raise exception 'Conflicting review event';end if;
   return jsonb_build_object('sandbox',true,'status',prev.new_state,'duplicate',true,'external_requests',0);
  end if;
  select * into r from public.subscription_custom_requests where id=p_request for update;
