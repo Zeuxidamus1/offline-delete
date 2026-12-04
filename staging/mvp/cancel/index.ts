@@ -52,6 +52,10 @@ Deno.serve(async request=>{
      sub.livemode!==false||sub.metadata?.plan_code!=="plus_monthly"||sub.items?.data?.length!==1||sub.items.data[0]?.quantity!==1||sub.items.data[0]?.price?.id!==Deno.env.get("STRIPE_PLUS_MONTHLY_PRICE_ID")||sub.items.data[0]?.price?.unit_amount!==1999)
    return reply({error:"Subscription account mismatch"},409);
   const alreadyCanceled=sub.status==="canceled";
+  async function cancelImmediately(){
+   const result=await stripe("subscriptions/"+encodeURIComponent(subId),key,"DELETE",new URLSearchParams({invoice_now:"false",prorate:"false"}),"pd-cancel-v1-"+subId);
+   if(result.id!==subId||result.livemode!==false||result.customer!==sub.customer||result.status!=="canceled")throw Error("Cancellation response unverified");
+  }
   let now=Math.floor(Date.now()/1000);
   let simulatedClock=false;
   // Test clocks move Stripe's invoice timestamps, but not our server's wall clock.
@@ -95,8 +99,7 @@ Deno.serve(async request=>{
     if(recordError)return reply({error:"Unable to preserve all refund requests. Contact support@privacyducks.com."},503);
    }
    if(!alreadyCanceled)
-    await stripe("subscriptions/"+encodeURIComponent(subId),key,"DELETE",
-      new URLSearchParams({invoice_now:"false",prorate:"false"}),"pd-cancel-v1-"+subId);
+    await cancelImmediately();
    return final({canceled:true,refund_status:"review_required",
     message:"Multiple recent payments may qualify for refunds. Your subscription is canceled and all eligible charges are queued for support review."});
   }
@@ -118,7 +121,7 @@ Deno.serve(async request=>{
   if(existing?.stripe_refund_id){
    try{
     const remote:any=await stripe("refunds/"+encodeURIComponent(existing.stripe_refund_id),key);
-    if(remote.id!==existing.stripe_refund_id)return reply({error:"Refund verification failed"},503);
+    if(remote.id!==existing.stripe_refund_id||remote.metadata?.subscription_id!==subId||remote.metadata?.invoice_id!==latest.id||remote.currency!=="usd"||remote.amount!==latest.amount_paid)return reply({error:"Refund verification failed"},503);
     const state=remote.status==="succeeded"?"succeeded":
       remote.status==="pending"?"submitted":"review_required";
     const {error:refreshError}=await db.from("subscription_refund_requests")
@@ -135,8 +138,9 @@ Deno.serve(async request=>{
   }
   if(!choice.eligible){
    if(!alreadyCanceled&&!sub.cancel_at_period_end){
-    await stripe("subscriptions/"+encodeURIComponent(subId),key,"POST",
+    const scheduled=await stripe("subscriptions/"+encodeURIComponent(subId),key,"POST",
      new URLSearchParams({cancel_at_period_end:"true"}),"pd-cancel-at-end-v1-"+subId);
+    if(scheduled.id!==subId||scheduled.livemode!==false||scheduled.customer!==sub.customer||scheduled.cancel_at_period_end!==true)throw Error("Renewal cancellation response unverified");
    }
    return final({canceled:true,refund_status:latest?"not_eligible":"review_required",
     message:latest?
@@ -157,8 +161,7 @@ Deno.serve(async request=>{
     return reply({error:"Unable to record your refund request. Contact support@privacyducks.com."},503);
   }
   if(!alreadyCanceled){
-   await stripe("subscriptions/"+encodeURIComponent(subId),key,"DELETE",
-    new URLSearchParams({invoice_now:"false",prorate:"false"}),"pd-cancel-v1-"+subId);
+   await cancelImmediately();
   }
   const manual=async(message:string)=>{
    await db.from("subscription_refund_requests").update({status:"review_required",updated_at:new Date().toISOString()})
