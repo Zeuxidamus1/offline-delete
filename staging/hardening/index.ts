@@ -3,6 +3,7 @@ import {createClient} from "npm:@supabase/supabase-js@2.119.2";
 import {namedOperatorGate} from "./gate.mjs";
 import {parseSyntheticEnvelope} from "./mail-envelope.mjs";
 import {reconcilePreview} from "./reconcile.mjs";
+import {parseFixtureGmailMetadata} from "./monthly-mail.mjs";
 const project="__STAGING_PROJECT_URL__";
 const headers={"Access-Control-Allow-Origin":"null","Access-Control-Allow-Headers":"authorization,apikey,content-type","Access-Control-Allow-Methods":"POST,OPTIONS","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"};
 const reply=(x:unknown,status=200)=>new Response(JSON.stringify(x),{status,headers:{...headers,"Content-Type":"application/json"}});
@@ -35,6 +36,18 @@ Deno.serve(async req=>{
   if(r.error)return reply({error:"Receipt intake blocked"},409);
   if(!r.data||!["matched_review","quarantined"].includes(r.data.status))return reply({error:"Receipt result unavailable; refresh before retrying"},503);
   return reply({...r.data,sandbox:true});
+ }
+ if(x.action==="monthly_mail_fixture"){
+  let metadata;try{metadata=parseFixtureGmailMetadata(x.message)}catch{return reply({error:"Invalid fictional Gmail metadata"},400);}
+  return send("staging_monthly_mail_ingest",{p_operator:user.id,...metadata});
+ }
+ if(x.action==="monthly_mail_queue"){
+  const r=await db.from("staging_monthly_mail_candidates").select("message_key,provider,case_hint,state,reason,received_at,reviewed_at").order("created_at",{ascending:false}).limit(50);
+  return r.error?reply({error:"Review queue unavailable"},503):reply({sandbox:true,messages:r.data||[],external_requests:0});
+ }
+ if(x.action==="monthly_mail_review"){
+  if(typeof x.message_key!=="string"||!/^fixture:gmail:[a-z0-9-]{1,80}$/.test(x.message_key)||!["confirm","dismiss"].includes(x.decision)||(x.decision==="confirm"&&(!uuid.test(x.task_id||"")||x.attested!==true)))return reply({error:"Explicit fictional review required"},400);
+  return send("staging_monthly_mail_review",{p_operator:user.id,p_key:x.message_key,p_task:x.decision==="confirm"?x.task_id:null,p_decision:x.decision,p_attested:x.attested===true});
  }
  if(x.action==="billing_reconciliation"){
   const key=Deno.env.get("STRIPE_SECRET_KEY")||"";
