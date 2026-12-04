@@ -2,9 +2,9 @@ begin;
 do $$
 declare op uuid:='95da6ab2-79e9-419f-8f4d-2257830f55b0'; plus_id uuid:='7f4eeec2-a95a-4d72-9b61-d08e4d5d7398'; a uuid; b uuid; q uuid; req uuid:=gen_random_uuid(); x jsonb; membership uuid; auth_id uuid; denied boolean;
 begin
- select id into a from public.subscription_site_tasks where user_id=plus_id and site_slug='fixture-alpha';
- select id into b from public.subscription_site_tasks where user_id=plus_id and site_slug='fixture-beta';
- select membership_id,authorization_id into membership,auth_id from public.subscription_cases where user_id=plus_id;
+ select id into a from public.subscription_site_tasks where user_id=plus_id and site_slug='fixture-alpha' and case_id=(select id from public.subscription_cases where user_id=plus_id and case_number='26-000003' and status='active');
+ select id into b from public.subscription_site_tasks where user_id=plus_id and site_slug='fixture-beta' and case_id=(select id from public.subscription_cases where user_id=plus_id and case_number='26-000003' and status='active');
+ select membership_id,authorization_id into membership,auth_id from public.subscription_cases where user_id=plus_id and case_number='26-000003' and status='active';
  if a is null or b is null then raise exception 'Missing fixtures';end if;
  if public.staging_monthly_email_eligible(a,op) then raise exception 'Unapproved work eligible';end if;
  update public.subscription_site_tasks set status='ready_to_send' where id in(a,b);
@@ -33,4 +33,5 @@ begin
  if (select status from public.subscription_site_tasks where id=a)<>'ready_to_send' then raise exception 'Task mutated';end if;
  if has_function_privilege('authenticated','public.staging_monthly_email_claim(uuid,uuid)','EXECUTE') or has_table_privilege('anon','public.staging_monthly_email_outbox','SELECT') then raise exception 'Browser access';end if;
 end $$;
+select 'PASS: outbox eligibility, duplicate rejection, unpaid/revoked/consent restrictions and uncertain transport' as result;
 rollback;
