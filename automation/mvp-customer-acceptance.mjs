@@ -20,7 +20,7 @@ try{
   if(path==="/auth/v1/token?grant_type=password"){assert.equal(x.email,"test.basic@example.com");assert.equal(x.password,password);out={access_token:token};}
   else{
    assert.equal(req.headers().authorization,"Bearer "+token);
-   if(path==="/functions/v1/staging-phase2-fulfillment"&&req.method()==="GET")out={sandbox:true,plan:"Basic",membership_status:"active",case_number:signed?"26-000001":null,case_status:"awaiting_review",tasks:signed?[{provider:"fixture-alpha",status:"research_needed"}]:[],consent_version:"subscription-removal-v1",consent_text:"Fictional consent only",authorized:signed,pdf_available:signed};
+   if(path==="/functions/v1/staging-phase2-fulfillment"&&req.method()==="GET")out={sandbox:true,plan:"Basic",membership_status:"active",service_eligible:true,refund_history:[],case_number:signed?"26-000001":null,case_status:"awaiting_review",tasks:signed?[{provider:"fixture-alpha",status:"research_needed"}]:[],consent_version:"subscription-removal-v1",consent_text:"Fictional consent only",authorized:signed,pdf_available:signed};
    else if(path==="/functions/v1/staging-phase2-fulfillment"&&x.action==="sign"){assert.equal(x.signed_name,"Fictional Basic");assert.equal(x.consent_accepted,true);assert.equal(x.consent_version,"subscription-removal-v1");signed=true;signs++;out={sandbox:true};}
    else if(path==="/functions/v1/staging-phase2-fulfillment"&&x.action==="pdf"){assert.equal(signed,true);return route.fulfill({status:200,headers,contentType:"application/pdf",body:"%PDF-1.4\n% fictional transport fixture only\n%%EOF"});}
    else if(path==="/functions/v1/staging-support-tickets"&&x.action==="case_options")out={cases:signed?[{id:cid,case_number:"26-000001"}]:[]};
