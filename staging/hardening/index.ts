@@ -49,6 +49,11 @@ Deno.serve(async req=>{
   if(typeof x.message_key!=="string"||!/^fixture:gmail:[a-z0-9-]{1,80}$/.test(x.message_key)||!["confirm","dismiss"].includes(x.decision)||(x.decision==="confirm"&&(!uuid.test(x.task_id||"")||x.attested!==true)))return reply({error:"Explicit fictional review required"},400);
   return send("staging_monthly_mail_review",{p_operator:user.id,p_key:x.message_key,p_task:x.decision==="confirm"?x.task_id:null,p_decision:x.decision,p_attested:x.attested===true});
  }
+ if(x.action==="monitor_due_queue")return send("staging_monitor_due_queue");
+ if(x.action==="monitor_check"){
+  if(!uuid.test(x.task_id||"")||!uuid.test(x.event_id||"")||!["present","absent","inconclusive"].includes(x.outcome))return reply({error:"Invalid fictional monitoring check"},400);
+  return send("staging_named_monitor_check",{p_operator:user.id,p_task:x.task_id,p_event:x.event_id,p_outcome:x.outcome});
+ }
  if(x.action==="custom_queue"){
   const q=await db.from("subscription_custom_requests").select("id,listing_url,site_name,status,created_at").eq("user_id","7f4eeec2-a95a-4d72-9b61-d08e4d5d7398").like("listing_url","https://custom.example.invalid/listing/%").order("created_at",{ascending:false}).limit(50);
   return q.error?reply({error:"Custom queue unavailable"},503):reply({sandbox:true,requests:q.data||[]});
