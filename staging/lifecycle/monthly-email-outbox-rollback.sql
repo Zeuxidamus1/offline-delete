@@ -1,0 +1,37 @@
+begin;
+do $$
+declare op uuid:='95da6ab2-79e9-419f-8f4d-2257830f55b0'; plus_id uuid:='7f4eeec2-a95a-4d72-9b61-d08e4d5d7398'; a uuid; b uuid; q uuid; req uuid:=gen_random_uuid(); x jsonb; membership uuid; auth_id uuid; denied boolean;
+begin
+ select id into a from public.subscription_site_tasks where user_id=plus_id and site_slug='fixture-alpha' and case_id=(select id from public.subscription_cases where user_id=plus_id and case_number='26-000003' and status='active');
+ select id into b from public.subscription_site_tasks where user_id=plus_id and site_slug='fixture-beta' and case_id=(select id from public.subscription_cases where user_id=plus_id and case_number='26-000003' and status='active');
+ select membership_id,authorization_id into membership,auth_id from public.subscription_cases where user_id=plus_id and case_number='26-000003' and status='active';
+ if a is null or b is null then raise exception 'Missing fixtures';end if;
+ if public.staging_monthly_email_eligible(a,op) then raise exception 'Unapproved work eligible';end if;
+ update public.subscription_site_tasks set status='ready_to_send' where id in(a,b);
+ if public.staging_monthly_email_eligible(a,op) is not true or public.staging_monthly_email_eligible(b,op) or public.staging_monthly_email_eligible(a,plus_id) then raise exception 'Invalid route/operator gate';end if;
+ update public.subscription_authorizations set revoked_at=now() where id=auth_id;
+ if public.staging_monthly_email_eligible(a,op) then raise exception 'Revoked authorization allowed';end if;
+ update public.subscription_authorizations set revoked_at=null where id=auth_id;
+ update public.customer_profiles set consent_to_search=false where user_id=plus_id;
+ if public.staging_monthly_email_eligible(a,op) then raise exception 'No-consent allowed';end if;
+ update public.customer_profiles set consent_to_search=true where user_id=plus_id;
+ denied:=false;begin perform public.staging_monthly_email_enqueue(op,a,req,false);exception when others then denied:=true;end;if not denied then raise exception 'No attestation allowed';end if;
+ x:=public.staging_monthly_email_enqueue(op,a,req,true);q:=(x->>'id')::uuid;
+ if public.staging_monthly_email_enqueue(op,a,req,true)->>'duplicate'<>'true' then raise exception 'Replay failed';end if;
+ denied:=false;begin perform public.staging_monthly_email_enqueue(op,a,gen_random_uuid(),true);exception when others then denied:=true;end;if not denied then raise exception 'Duplicate request allowed';end if;
+ update public.customer_memberships set status='past_due' where id=membership;
+ if public.staging_monthly_email_claim(op,q)->>'state'<>'blocked' then raise exception 'Overdue claim allowed';end if;
+ update public.customer_memberships set status='active' where id=membership;
+ delete from public.staging_monthly_email_outbox where id=q;
+ x:=public.staging_monthly_email_enqueue(op,a,gen_random_uuid(),true);q:=(x->>'id')::uuid;
+ x:=public.staging_monthly_email_claim(op,q);
+ if x->>'recipient'<>'removal@alpha.example.invalid' then raise exception 'Unexpected destination';end if;
+ denied:=false;begin perform public.staging_monthly_email_claim(op,q);exception when others then denied:=true;end;if not denied then raise exception 'Duplicate claim';end if;
+ x:=public.staging_monthly_email_finish(op,q,'uncertain');
+ if x->>'submitted'<>'false' or x->>'removed'<>'false' then raise exception 'False delivery evidence';end if;
+ denied:=false;begin perform public.staging_monthly_email_claim(op,q);exception when others then denied:=true;end;if not denied then raise exception 'Ambiguous retry allowed';end if;
+ if (select status from public.subscription_site_tasks where id=a)<>'ready_to_send' then raise exception 'Task mutated';end if;
+ if has_function_privilege('authenticated','public.staging_monthly_email_claim(uuid,uuid)','EXECUTE') or has_table_privilege('anon','public.staging_monthly_email_outbox','SELECT') then raise exception 'Browser access';end if;
+end $$;
+select 'PASS: outbox eligibility, duplicate rejection, unpaid/revoked/consent restrictions and uncertain transport' as result;
+rollback;

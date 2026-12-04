@@ -1,0 +1,36 @@
+begin;
+do $$
+declare op uuid:='95da6ab2-79e9-419f-8f4d-2257830f55b0'; cust uuid:='33abdba2-1d4a-4a06-bf4e-521c878007c8'; t uuid; m uuid; a uuid; c uuid; r jsonb; item jsonb; e uuid:=gen_random_uuid(); blocked boolean;
+begin
+ select st.id,sc.membership_id,sc.authorization_id,sc.id into t,m,a,c from public.subscription_site_tasks st join public.subscription_cases sc on sc.id=st.case_id where sc.case_number='26-000001' and st.site_slug='fixture-alpha' and st.status='verified_removed';
+ if t is null then raise exception 'Missing verified fixture';end if;
+ select x into item from jsonb_array_elements(public.staging_monitor_due_queue()->'checks') x where x->>'task_id'=t::text;
+ if item->>'state'<>'not_due' then raise exception 'Fresh removal incorrectly due';end if;
+ update public.subscription_site_tasks set verified_at=now()-interval '31 days' where id=t;
+ select x into item from jsonb_array_elements(public.staging_monitor_due_queue()->'checks') x where x->>'task_id'=t::text;
+ if item->>'state'<>'due' then raise exception '30 day due check missing';end if;
+ blocked:=false;begin perform public.staging_named_monitor_check(cust,t,gen_random_uuid(),'present');exception when others then blocked:=sqlerrm='Named operator required';end;if not blocked then raise exception 'Customer allowed';end if;
+ update public.customer_memberships set status='past_due' where id=m;
+ select x into item from jsonb_array_elements(public.staging_monitor_due_queue()->'checks') x where x->>'task_id'=t::text;
+ if item->>'state'<>'paused' then raise exception 'Unpaid queue not paused';end if;
+ blocked:=false;begin perform public.staging_named_monitor_check(op,t,gen_random_uuid(),'present');exception when others then blocked:=sqlerrm='Eligible due check required';end;if not blocked then raise exception 'Unpaid check accepted';end if;
+ update public.customer_memberships set status='active' where id=m;
+ update public.subscription_authorizations set revoked_at=now() where id=a;
+ blocked:=false;begin perform public.staging_named_monitor_check(op,t,gen_random_uuid(),'present');exception when others then blocked:=sqlerrm='Eligible due check required';end;if not blocked then raise exception 'Revoked check accepted';end if;
+ update public.subscription_authorizations set revoked_at=null where id=a;
+ update public.customer_profiles set consent_to_search=false where user_id=cust;
+ blocked:=false;begin perform public.staging_named_monitor_check(op,t,gen_random_uuid(),'present');exception when others then blocked:=sqlerrm='Eligible due check required';end;if not blocked then raise exception 'Consent check accepted';end if;
+ update public.customer_profiles set consent_to_search=true where user_id=cust;
+ update public.subscription_cases set status='canceled' where id=c;
+ blocked:=false;begin perform public.staging_named_monitor_check(op,t,gen_random_uuid(),'present');exception when others then blocked:=sqlerrm='Eligible due check required';end;if not blocked then raise exception 'Canceled case accepted';end if;
+ update public.subscription_cases set status='active' where id=c;
+ r:=public.staging_named_monitor_check(op,t,e,'present');
+ if r->>'review_required'<>'true' or r->>'task_changed'<>'false' then raise exception 'Returning listing not flagged';end if;
+ r:=public.staging_named_monitor_check(op,t,e,'present');if r->>'duplicate'<>'true' then raise exception 'Replay failed';end if;
+ if not exists(select 1 from public.staging_monitor_observations where observation_key='fixture:monitor:'||e::text and operator_id=op) then raise exception 'Actor audit missing';end if;
+ select x into item from jsonb_array_elements(public.staging_monitor_due_queue()->'checks') x where x->>'task_id'=t::text;
+ if item->>'state'<>'reappearance_review' then raise exception 'Reappearance queue missing';end if;
+ if (select status from public.subscription_site_tasks where id=t)<>'verified_removed' then raise exception 'Historical removal changed';end if;
+end $$;
+select 'PASS: 30-day due checks, named actor, overdue/revoked/no consent/canceled blocked, reappearance, replay, preserved removal history' as result;
+rollback;

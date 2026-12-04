@@ -21,7 +21,7 @@ Deno.serve(async req=>{
   if(!token)return reply({error:"Sign in required"},401);
   const auth=createClient(url,anon,{auth:{persistSession:false}});
   const {data:{user},error}=await auth.auth.getUser(token);
-  if(error||!user||user.is_anonymous||!user.email_confirmed_at||user.email!=="test.basic@example.com")return reply({error:"Fictional account required"},403);
+  if(error||!user||user.is_anonymous||!user.email_confirmed_at||!((user.id==="33abdba2-1d4a-4a06-bf4e-521c878007c8"&&user.email==="test.basic@example.com")||(user.id==="7f4eeec2-a95a-4d72-9b61-d08e4d5d7398"&&user.email==="test.plus@example.com")))return reply({error:"Fictional account required"},403);
   if(x.action==="account_export")return send("staging_account_export",{p_user:user.id});
   if(x.action==="monthly_report"){
    if(typeof x.month!=="string"||!/^\d{4}-(0[1-9]|1[0-2])-01$/.test(x.month))return reply({error:"Month start required"},400);
@@ -37,7 +37,10 @@ Deno.serve(async req=>{
  if(x.action==="queue")return send("staging_lifecycle_queue");
  if(x.action==="fixture_email"){
   let envelope;try{envelope=parseSyntheticEnvelope(x.envelope)}catch{return reply({error:"Invalid synthetic envelope"},400);}
-  return send("staging_ingest_fixture_email",envelope);
+  const r=await db.rpc("staging_ingest_fixture_email",envelope);
+  if(r.error)return reply({error:"Receipt intake blocked"},409);
+  if(!r.data||!["matched_review","quarantined"].includes(r.data.status))return reply({error:"Receipt result unavailable; refresh before retrying"},503);
+  return reply({...r.data,sandbox:true});
  }
  if(x.action==="billing_reconciliation"){
   const key=Deno.env.get("STRIPE_SECRET_KEY")||"";

@@ -1,0 +1,9 @@
+# Monthly subscription Gmail path — staging acceptance
+2026-12-03. New candidate intake uses the Gmail metadata response shape documented at https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/get, but only explicitly fictional fixtures. No Google API call, credentials, production mailbox, Pub/Sub deployment or real customer records. It does not replace the production legacy worker yet.
+- Metadata normalized to fictional message key, provider, optional case hint, receipt time and fixed reason. No body, subject text, URLs or verification tokens retained.
+- Candidate does not link to a task. Named MFA administrator must explicitly attest and select the exact matching monthly task. Database checks current active paid membership, signed authorization, consent, approved synthetic site, case/provider match, and a prior synthetic submission receipt. Review never modifies removal state.
+- Invalid or unknown headers quarantined; duplicate/conflicting message handling; terminal reviewed/dismissed states. SQL service-only and RLS enabled. Existing synthetic intake remains separate for backwards-compatible test evidence.
+- A real Gmail transport requires a separately approved read-only mailbox configuration and authenticated push delivery, safe sender/recipient validation, pagination/cursor recovery, and provider-specific verified sender rules. Current fixture authentication string is synthetic only and must never be used as a production DMARC parser or authorization boundary.
+- No provider coverage or billing changes. Actual browser MFA acceptance and real transport still pending.
+
+The updated staging administrator dashboard includes a manual fixture candidate button, refresh, explicit match checkbox and dismiss. Existing snapshot and case controls remain unchanged. SQL test passed with both existing fictional accounts; rollback left zero new candidate rows. The deployed named operator endpoint includes the new actions.

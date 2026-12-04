@@ -23,7 +23,7 @@ Deno.serve(async req=>{
   if(!token)return reply({error:"Sign in required"},401);
   const auth=createClient(url,anon,{auth:{persistSession:false}});
   const {data:{user},error}=await auth.auth.getUser(token);
-  if(error||!user||user.is_anonymous||!user.email_confirmed_at||user.email!=="test.basic@example.com")return reply({error:"Fictional customer required"},403);
+  if(error||!user||user.is_anonymous||!user.email_confirmed_at||!((user.id==="33abdba2-1d4a-4a06-bf4e-521c878007c8"&&user.email==="test.basic@example.com")||(user.id==="7f4eeec2-a95a-4d72-9b61-d08e4d5d7398"&&user.email==="test.plus@example.com")))return reply({error:"Fictional customer required"},403);
   const r=await db.rpc("staging_customer_report",{p_user:user.id});
   if(r.error)return reply({error:"Report unavailable"},503);
   return r.data?reply(r.data):reply({error:"No case report yet"},404);

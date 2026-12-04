@@ -1,0 +1,44 @@
+-- STAGING ONLY; all test writes rolled back. Requires both existing fictional cases.
+begin;
+do $$
+declare k text:='fixture:audit-'||gen_random_uuid()::text; r jsonb; plus_case uuid; basic_case uuid; mid uuid; aid uuid; uid uuid; before_tasks jsonb; before_mail bigint; denied boolean:=false;
+begin
+ select c.id,c.membership_id,c.authorization_id,c.user_id into plus_case,mid,aid,uid from public.subscription_cases c where c.case_number='26-000002' and c.status='active';
+ select id into basic_case from public.subscription_cases where case_number='26-000001' and status='active';
+ if plus_case is null or basic_case is null then raise exception 'Missing fixture cases';end if;
+ select jsonb_agg(to_jsonb(t) order by t.id) into before_tasks from public.subscription_site_tasks t where t.case_id in (plus_case,basic_case);
+ select count(*) into before_mail from public.staging_email_intake;
+ r:=public.staging_ingest_fixture_email(k||'-a','receipts@alpha.example.invalid','Privacy Ducks case 26-1 receipt');
+ if r->>'status'<>'matched_review' or not exists(select 1 from public.staging_email_intake e join public.subscription_site_tasks t on t.id=e.task_id where e.message_key=k||'-a' and t.case_id=basic_case and t.site_slug='fixture-alpha') then raise exception 'Basic mapping failed';end if;
+ r:=public.staging_ingest_fixture_email(k||'-b','receipts@beta.example.invalid','Privacy Ducks case 26-000002 receipt');
+ if r->>'status'<>'matched_review' or not exists(select 1 from public.staging_email_intake e join public.subscription_site_tasks t on t.id=e.task_id where e.message_key=k||'-b' and t.case_id=plus_case and t.site_slug='fixture-beta') then raise exception 'Plus mapping failed';end if;
+ r:=public.staging_ingest_fixture_email(k||'-b','receipts@beta.example.invalid','Privacy Ducks case 26-000002 receipt');
+ if r->>'duplicate'<>'true' then raise exception 'Replay failed';end if;
+ begin perform public.staging_ingest_fixture_email(k||'-b','receipts@alpha.example.invalid','Privacy Ducks case 26-1 receipt');exception when others then denied:=sqlerrm='Message key conflict';end;
+ if not denied then raise exception 'Conflicting replay accepted';end if;
+ r:=public.staging_ingest_fixture_email(k||'-unknown','unknown@example.invalid','Privacy Ducks case 26-2 receipt');
+ if r->>'status'<>'quarantined' then raise exception 'Unknown sender accepted';end if;
+ r:=public.staging_ingest_fixture_email(k||'-ambig','receipts@beta.example.invalid','Privacy Ducks case 26-2 receipt 26-1');
+ if r->>'status'<>'quarantined' then raise exception 'Ambiguous subject accepted';end if;
+ r:=public.staging_ingest_fixture_email(k||'-missing','receipts@beta.example.invalid','Privacy Ducks case 26-999999 receipt');
+ if r->>'status'<>'quarantined' then raise exception 'Unknown case accepted';end if;
+ update public.customer_memberships set status='past_due' where id=mid;
+ r:=public.staging_ingest_fixture_email(k||'-unpaid','receipts@beta.example.invalid','Privacy Ducks case 26-2 receipt');
+ if r->>'status'<>'quarantined' then raise exception 'Unpaid accepted';end if;
+ update public.customer_memberships set status='active' where id=mid;
+ update public.subscription_authorizations set revoked_at=now() where id=aid;
+ r:=public.staging_ingest_fixture_email(k||'-revoked','receipts@beta.example.invalid','Privacy Ducks case 26-2 receipt');
+ if r->>'status'<>'quarantined' then raise exception 'Revoked accepted';end if;
+ update public.subscription_authorizations set revoked_at=null where id=aid;
+ update public.customer_profiles set consent_to_search=false where user_id=uid;
+ r:=public.staging_ingest_fixture_email(k||'-consent','receipts@beta.example.invalid','Privacy Ducks case 26-2 receipt');
+ if r->>'status'<>'quarantined' then raise exception 'No consent accepted';end if;
+ update public.customer_profiles set consent_to_search=true where user_id=uid;
+ update public.subscription_cases set status='canceled' where id=plus_case;
+ r:=public.staging_ingest_fixture_email(k||'-canceled','receipts@beta.example.invalid','Privacy Ducks case 26-2 receipt');
+ if r->>'status'<>'quarantined' then raise exception 'Canceled accepted';end if;
+ if (select jsonb_agg(to_jsonb(t) order by t.id) from public.subscription_site_tasks t where t.case_id in (plus_case,basic_case)) is distinct from before_tasks then raise exception 'Receipt mutated task status or evidence';end if;
+ if (select count(*) from public.staging_email_intake)<>before_mail+9 then raise exception 'Unexpected mail count';end if;
+end $$;
+select 'PASS: two accounts, exact sender and case mapping, replay conflict, ambiguity, inactive/revoked/no consent/canceled quarantined, no task mutation' as result;
+rollback;

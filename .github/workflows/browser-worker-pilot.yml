@@ -38,9 +38,16 @@ jobs:
           node --check automation/spydialer-review-adapter.mjs
           node --check automation/spydialer-fixture.mjs
       - name: Install pinned Playwright package for isolated fixture
-        run: npm install --prefix automation --no-package-lock --ignore-scripts --no-audit --no-fund
+        run: npm ci --prefix automation --ignore-scripts --no-audit --no-fund
       - name: Install Chromium on CI runner
         run: cd automation && npx playwright install --with-deps chromium
+      - name: Build isolated website preview and exercise CSP
+        env:
+          SUPABASE_URL: https://cspfixture.supabase.co
+          SUPABASE_PUBLISHABLE_KEY: sb_publishable_preview_only_no_live_connection
+        run: |
+          node build-pages.mjs
+          node automation/csp-fixture.mjs
       - name: Exercise fictional HTTPS form with all outbound browser requests mocked
         run: cd automation && node browser-worker-runner.mjs --fixture
       - name: Exercise fictional Spy Dialer authorized-agent first-stage form
@@ -57,3 +64,5 @@ jobs:
         run: cd automation && node staging-dashboard-fixture.mjs
       - name: Parse named operator and lifecycle APIs
         run: node --input-type=commonjs -e "const fs=require('node:fs');const esbuild=require('esbuild');for(const n of ['hardening','lifecycle','control','operations'])esbuild.transformSync(fs.readFileSync('staging/'+n+'/index.ts','utf8'),{loader:'ts',target:'esnext'});"
+      - name: Exercise frozen MVP customer and administrator interfaces
+        run: cd automation && node mvp-customer-acceptance.mjs && node mvp-admin-acceptance.mjs

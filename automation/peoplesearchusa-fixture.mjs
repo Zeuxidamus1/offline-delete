@@ -1,4 +1,4 @@
-import {preparePeopleSearchUSAFixture,FIXTURE_URL} from './peoplesearchusa-review-adapter.mjs';
+import {preparePeopleSearchUSAFixture,FIXTURE_URL,fixtureAuthorizationPdf,attachPeopleSearchUSAFixtureAuthorization} from './peoplesearchusa-review-adapter.mjs';
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 const html=`<!doctype html><html><body><form id="form" action="/submit" method="post">
@@ -35,8 +35,18 @@ try{
  assert.equal(await page.locator('#dob').inputValue(),'');
  assert.equal(await page.locator('#state').inputValue(),'');
  assert.equal(await page.locator('#pdf').inputValue(),'');
+ const record=fixtureAuthorizationPdf("26-000001","fictional-basic");
+ const scope={...opts,caseNumber:"26-000001",owner:"fictional-basic"};
+ for(const bad of [fixtureAuthorizationPdf("26-000002","fictional-plus"),{...record,revoked:true},{...record,signed:false},{...record,bytes:Buffer.from("wrong document")}])assert.equal((await attachPeopleSearchUSAFixtureAuthorization(page,bad,scope)).status,"needs_operator");
+ assert.equal(await page.locator('#pdf').inputValue(),'');
+ assert.equal((await attachPeopleSearchUSAFixtureAuthorization(page,record,{...scope,operatorApproved:false})).status,"needs_operator");
+ const attached=await attachPeopleSearchUSAFixtureAuthorization(page,record,scope);
+ assert.equal(attached.attachmentPrepared,true);
+ assert.equal(attached.submitted,false);
+ const selected=await page.locator('#pdf').evaluate(async e=>({count:e.files.length,type:e.files[0].type,size:e.files[0].size,header:(await e.files[0].text()).slice(0,8)}));
+ assert.deepEqual(selected,{count:1,type:"application/pdf",size:record.bytes.length,header:"%PDF-1.4"});
  assert.equal(await page.evaluate(()=>window.submits),0);
  assert.equal(served,1);assert.equal(aborted,0);
- console.log(JSON.stringify({status:'prepared_not_submitted',fieldsFilled:5,dobEntered:false,pdfUploaded:false,submitted:false,removed:false,liveProviderTraffic:false}));
+ console.log(JSON.stringify({status:'prepared_not_submitted',fieldsFilled:5,dobEntered:false,pdfAttachedLocally:true,pdfUploaded:false,submitted:false,removed:false,liveProviderTraffic:false}));
  await ctx.close();
 }finally{await browser.close();}

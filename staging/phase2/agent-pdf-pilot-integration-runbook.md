@@ -1,0 +1,15 @@
+# Step 73: Durable supervised authorization pilot
+Date: 2026-12-03 CST.
+## What is installed
+- Private SQL journal: agent-pdf-pilot-journal.sql; service-role RPC, RLS, named-operator check, exact fictional case/customer/subscription, provider review evidence check, paid and consent gates, immutable event IDs, digest checks, receipt matching.
+- Staging API: agent-pdf-pilot-api.ts; deployed staging-agent-pdf-pilot v1. Uses existing named operator MFA, verified live session and test Stripe key; rejects production flags. PDF is rendered server-side from saved fictional authorization.
+- Administrator panel: staging/mvp/admin.html. Refresh PDF pilot, prepare, download and inspect the fictional PDF, approve, simulate submission, simulate receipt. Durable jobs are private and separate from real case task queues.
+- Tests: test/staging-agent-pdf-pilot-api.test.js; automation/mvp-admin-acceptance.mjs; automation/agent-pdf-fixture.mjs; existing offline worker tests.
+## Official forms rechecked
+BackgroundCheckers, PublicSearcher, PrivateReports, PersonSearchers, PrivateRecords and PeopleSearcher: the previously recorded official form URLs remain readable. They distinguish removal from data-sale opt-out; request subject details and an agent email, signed PDF <=10 MB, confirmation link before removal, acknowledgment within 10 business days and completion within 45 calendar days. These are provider-stated steps/deadlines, not measured performance. No automated access permission established. No direct terms approval or live submission. See provider-verification-batch-01.json for URLs.
+## Verification
+Rollback tests verified approval requirement, unpaid block, duplicate event and wrong-provider receipt rejection. All six provider sequences ran under service_role (24 journal events), then rolled back. Unauthenticated and authenticated client roles have no private schema access. No new real tasks or emails. Scheduler stays active. Supabase security advisor reports private-table RLS/no-policy as informational, and leaked password protection still disabled.
+## Operator test
+Download the latest admin.html, open locally, sign in as the existing named staging administrator, complete MFA. Scroll to Supervised authorization PDF pilot. Refresh PDF pilot, prepare a provider form, download and inspect the watermarked PDF, approve, simulate submission, simulate matching email. Verify final state simulated_receipt_recorded. Receipt is NOT verified removal. No new real requests permitted.
+## Remaining launch gates
+Browser fixture and synthetic email intake do not constitute a live integration. Provider-specific terms and authorized automation approval; dedicated Gmail routing/sender verification; real customer authorization document format; minimum-data collection and protected storage; real consented provider test; confirmation-link handling (manual review, never blind link following); evidence-backed removal verification; 50+ supported providers and final security review; explicitly authorized production billing and public launch. Do not remove safety gates or use the staged PDF for real submissions.
