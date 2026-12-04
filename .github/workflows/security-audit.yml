@@ -1,0 +1,49 @@
+name: Redacted credential and dependency audit
+on:
+  pull_request:
+    paths:
+      - 'security/**'
+      - 'package*.json'
+      - 'automation/package*.json'
+      - '.github/workflows/security-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan reachable history without printing credentials
+        run: python3 security/scan-reachable-history.py
+      - uses: actions/setup-node@v4
+        if: always()
+        with:
+          node-version: 24
+      - name: Audit pinned root dependencies (no install or lifecycle scripts)
+        if: always()
+        run: |
+          set +e
+          npm audit --package-lock-only --ignore-scripts --json > "$RUNNER_TEMP/privacyducks-npm-audit.json"
+          result=$?
+          python3 - "$RUNNER_TEMP/privacyducks-npm-audit.json" "$result" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as f: report=json.load(f)
+          if "error" in report or "metadata" not in report:
+              print("Dependency audit unavailable or incomplete")
+              sys.exit(2)
+          print(json.dumps({"dependency_counts":report["metadata"].get("dependencies"),"severity_counts":report["metadata"].get("vulnerabilities"),"advisories":[{"package":name,"severity":v.get("severity"),"direct":v.get("isDirect")} for name,v in report.get("vulnerabilities",{}).items()]},indent=2))
+          sys.exit(int(sys.argv[2]))
+          PY
+      - name: Check worker dependency reproducibility
+        if: always()
+        run: |
+          if test -f automation/package-lock.json; then
+            echo "Worker lockfile present; run a separate worker dependency audit before release."
+          else
+            echo "Worker lockfile missing: dependency audit does not cover Playwright transitive dependencies."
+          fi
