@@ -16,16 +16,22 @@ Deno.serve(async req=>{
  const auth=createClient(url,anon,{auth:{persistSession:false}});
  const {data:{user},error:authErr}=await auth.auth.getUser(token);
  if(authErr||!user||user.is_anonymous||!user.email_confirmed_at||!((user.id==="33abdba2-1d4a-4a06-bf4e-521c878007c8"&&user.email==="test.basic@example.com")||(user.id==="7f4eeec2-a95a-4d72-9b61-d08e4d5d7398"&&user.email==="test.plus@example.com")))return reply({error:"Fictional test account required"},403);
- const plan=user.id==="7f4eeec2-a95a-4d72-9b61-d08e4d5d7398"?"plus_monthly":"basic_monthly";
  const db=createClient(url,service,{auth:{persistSession:false}});
  const allow=await db.from("staging_phase2_allowed_users").select("user_id").eq("user_id",user.id).maybeSingle();
  if(allow.error||!allow.data)return reply({error:"Fictional test account required"},403);
- const {data:m,error:me}=await db.from("customer_memberships").select("id,user_id,plan_code,status,stripe_subscription_id,stripe_customer_id,current_period_end").eq("user_id",user.id).eq("plan_code",plan).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(1).maybeSingle();
+ const {data:m,error:me}=await db.from("customer_memberships").select("id,user_id,plan_code,status,stripe_subscription_id,stripe_customer_id,current_period_end").eq("user_id",user.id).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(1).maybeSingle();
  if(me)return reply({error:"Membership history unavailable"},503);
- if(!m)return reply({error:"Fictional membership history required"},403);
- const serviceEligible=m.status==="active"&&Number.isFinite(Date.parse(m.current_period_end||""))&&Date.parse(m.current_period_end)>Date.now()&&!!m.stripe_subscription_id&&!!m.stripe_customer_id;
+ if(!m||!["basic_monthly","plus_monthly"].includes(m.plan_code))return reply({error:"Fictional membership history required"},403);
+ const plan=m.plan_code;
+ const changes=await db.from("staging_plan_change_journal").select("state,new_plan,old_plan,consent_version,consent_text,signed_at,completed_at").eq("user_id",user.id).eq("membership_id",m.id).order("created_at",{ascending:false}).limit(100);
+ if(changes.error)return reply({error:"Plan change history unavailable"},503);
+ const changePending=(changes.data||[]).some((x:any)=>["applying","review_required"].includes(x.state));
+ const serviceEligible=!changePending&&m.status==="active"&&Number.isFinite(Date.parse(m.current_period_end||""))&&Date.parse(m.current_period_end)>Date.now()&&!!m.stripe_subscription_id&&!!m.stripe_customer_id;
  const [ar,cr]=await Promise.all([db.from("subscription_authorizations").select("id,user_id,membership_id,plan_code,signed_name,version,consent_text,signed_at,revoked_at").eq("membership_id",m.id).eq("user_id",user.id).maybeSingle(),db.from("subscription_cases").select("id,user_id,membership_id,authorization_id,case_number,status").eq("membership_id",m.id).eq("user_id",user.id).maybeSingle()]);
  if(ar.error||cr.error)return reply({error:"Case unavailable"},503);
+ const effective=ar.data?await db.rpc("staging_effective_authorized_plan",{p_user:user.id,p_membership:m.id,p_authorization:ar.data.id}):{data:null,error:null};
+ if(effective.error)return reply({error:"Authorization unavailable"},503);
+ const authorized=!!ar.data&&!ar.data.revoked_at&&effective.data===plan;
  if(req.method==="GET"){
   const tasks=cr.data?await db.from("subscription_site_tasks").select("site_slug,status").eq("case_id",cr.data.id).eq("user_id",user.id):{data:[],error:null};
   if(tasks.error)return reply({error:"Tasks unavailable"},503);
@@ -34,7 +40,7 @@ Deno.serve(async req=>{
   const history=await db.from("subscription_cases").select("case_number,status,created_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(100);
   if(history.error)return reply({error:"Case history unavailable"},503);
   const names:Record<string,string>={"fixture-alpha":"Fictional Directory Alpha","fixture-beta":"Fictional Directory Beta"};
-  return reply({sandbox:true,plan:plan==="plus_monthly"?"Plus Monthly":"Basic Monthly",membership_status:m.status,service_eligible:serviceEligible,resubscribe_eligible:plan==="plus_monthly"&&m.status==="canceled",case_history:history.data||[],refund_history:refunds.data||[],renewal:m.current_period_end,consent_version:"subscription-removal-v1",consent_text:consent,authorized:!!ar.data&&!ar.data.revoked_at,case_number:cr.data?.case_number??null,case_status:cr.data?.status??null,tasks:(tasks.data||[]).map((t:any)=>({provider:names[t.site_slug]||"Synthetic fixture",status:t.status})),pdf_available:serviceEligible&&!!ar.data&&!ar.data.revoked_at&&!!cr.data&&["awaiting_review","active"].includes(cr.data.status)});
+  return reply({sandbox:true,plan:plan==="plus_monthly"?"Plus Monthly":"Basic Monthly",membership_status:m.status,service_eligible:serviceEligible,plan_code:plan,plus_eligible:serviceEligible&&plan==="plus_monthly"&&authorized&&cr.data?.status==="active",plan_change_pending:changePending,plan_change_history:(changes.data||[]).filter((x:any)=>x.state==="applied"),resubscribe_eligible:!changePending&&user.id==="7f4eeec2-a95a-4d72-9b61-d08e4d5d7398"&&plan==="plus_monthly"&&m.status==="canceled",case_history:history.data||[],refund_history:refunds.data||[],renewal:m.current_period_end,consent_version:"subscription-removal-v1",consent_text:consent,authorized,case_number:cr.data?.case_number??null,case_status:cr.data?.status??null,tasks:(tasks.data||[]).map((t:any)=>({provider:names[t.site_slug]||"Synthetic fixture",status:t.status})),pdf_available:serviceEligible&&authorized&&!!cr.data&&["awaiting_review","active"].includes(cr.data.status)});
  }
  if(Number(req.headers.get("content-length")||0)>2048)return reply({error:"Invalid request"},413);
  const raw=await req.text();if(raw.length>2048)return reply({error:"Invalid request"},413);
@@ -42,7 +48,6 @@ Deno.serve(async req=>{
  if(!["sign","pdf","submit_custom","list_custom"].includes(body?.action))return reply({error:"Unknown action"},400);
  // Historical reads are account-owned, not paid services. They never contact a provider or Stripe.
  if(body.action==="list_custom"){
-  if(plan!=="plus_monthly")return reply({error:"Plus membership is required"},403);
   const q=await db.from("subscription_custom_requests").select("listing_url,site_name,status,created_at,submitted_at,verified_at").eq("user_id",user.id).order("created_at",{ascending:false}).limit(200);
   return q.error?reply({error:"Custom requests unavailable"},503):reply({sandbox:true,requests:q.data||[]});
  }
@@ -54,7 +59,7 @@ Deno.serve(async req=>{
  if(body.action==="submit_custom"){
   if(plan!=="plus_monthly")return reply({error:"Plus membership is required"},403);
   const c=cr.data,a=ar.data;
-  if(!c||!a||a.revoked_at||c.authorization_id!==a.id||c.status!=="active")return reply({error:"Active authorized case required"},409);
+  if(!c||!a||!authorized||c.authorization_id!==a.id||c.status!=="active")return reply({error:"Active authorized case required"},409);
   if(typeof body.listing_url!=="string"||!/^https:\/\/custom\.example\.invalid\/listing\/[a-z0-9-]{1,64}$/.test(body.listing_url))return reply({error:"Use a fictional custom.example.invalid listing URL only"},400);
   const start=Number(s.current_period_start||s.items?.data?.[0]?.current_period_start),end=Number(s.current_period_end||s.items?.data?.[0]?.current_period_end),now=Math.floor(Date.now()/1000);
   if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<=0||end<=start||now<start||now>=end)return reply({error:"Cannot verify current billing period"},503);
@@ -69,8 +74,8 @@ Deno.serve(async req=>{
   return reply(result.data);
  }
  const [latest,profile,currentCase]=await Promise.all([db.from("subscription_authorizations").select("id,user_id,membership_id,plan_code,signed_name,version,consent_text,signed_at,revoked_at").eq("membership_id",m.id).eq("user_id",user.id).is("revoked_at",null).maybeSingle(),db.from("customer_profiles").select("consent_to_search").eq("user_id",user.id).maybeSingle(),db.from("subscription_cases").select("id,user_id,membership_id,authorization_id,case_number,status").eq("membership_id",m.id).eq("user_id",user.id).maybeSingle()]);
- if(latest.error||!latest.data||profile.error||!profile.data?.consent_to_search||currentCase.error||!currentCase.data)return reply({error:"Authorization unavailable"},409);
- const pdf=renderAuthorizationPdf({authorization:latest.data,caseRecord:currentCase.data,verifiedUserId:user.id,provider:"staging-fixture"});
+ if(!authorized||latest.error||!latest.data||profile.error||!profile.data?.consent_to_search||currentCase.error||!currentCase.data)return reply({error:"Authorization unavailable"},409);
+ const pdf=renderAuthorizationPdf({authorization:latest.data,caseRecord:currentCase.data,verifiedUserId:user.id,provider:"staging-fixture",addenda:(changes.data||[]).filter((x:any)=>x.state==="applied").reverse()});
  return new Response(pdf,{headers:{...headers,"Content-Type":"application/pdf","Content-Disposition":'attachment; filename="staging-fictional-authorization.pdf"'}});
  }catch{return reply({error:"Staging fulfillment unavailable"},503)}
 });
