@@ -49,13 +49,9 @@ Deno.serve(async req=>{
   if(typeof body.listing_url!=="string"||!/^https:\/\/custom\.example\.invalid\/listing\/[a-z0-9-]{1,64}$/.test(body.listing_url))return reply({error:"Use a fictional custom.example.invalid listing URL only"},400);
   const start=Number(s.current_period_start||s.items?.data?.[0]?.current_period_start),end=Number(s.current_period_end||s.items?.data?.[0]?.current_period_end),now=Math.floor(Date.now()/1000);
   if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<=0||end<=start||now<start||now>=end)return reply({error:"Cannot verify current billing period"},503);
-  const period=new Date(start*1000).toISOString();
-  for(let slot=1;slot<=5;slot++){
-   const q=await db.from("subscription_custom_requests").insert({case_id:c.id,user_id:user.id,listing_url:body.listing_url,site_name:"Fictional Custom Directory",billing_period_start:period,slot,status:"review_needed"});
-   if(!q.error)return reply({sandbox:true,accepted:true,status:"review_needed"});
-   if(q.error.code!=="23505")return reply({error:"Could not save fictional request"},503);
-  }
-  return reply({error:"Duplicate listing or five-review billing-period limit reached"},409);
+  const q=await db.rpc("staging_submit_custom",{p_user:user.id,p_case:c.id,p_url:body.listing_url,p_start:new Date(start*1000).toISOString(),p_end:new Date(end*1000).toISOString()});
+  if(q.error)return reply({error:"Request blocked, duplicate listing, or five-review billing-period limit reached"},409);
+  return reply(q.data);
  }
  if(body.action==="sign"){
   if(typeof body.signed_name!=="string"||body.signed_name.length>150||body.consent_accepted!==true||body.consent_version!=="subscription-removal-v1")return reply({error:"Explicit simulated consent required"},400);

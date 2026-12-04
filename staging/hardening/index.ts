@@ -49,6 +49,14 @@ Deno.serve(async req=>{
   if(typeof x.message_key!=="string"||!/^fixture:gmail:[a-z0-9-]{1,80}$/.test(x.message_key)||!["confirm","dismiss"].includes(x.decision)||(x.decision==="confirm"&&(!uuid.test(x.task_id||"")||x.attested!==true)))return reply({error:"Explicit fictional review required"},400);
   return send("staging_monthly_mail_review",{p_operator:user.id,p_key:x.message_key,p_task:x.decision==="confirm"?x.task_id:null,p_decision:x.decision,p_attested:x.attested===true});
  }
+ if(x.action==="custom_queue"){
+  const q=await db.from("subscription_custom_requests").select("id,listing_url,site_name,status,created_at").eq("user_id","7f4eeec2-a95a-4d72-9b61-d08e4d5d7398").like("listing_url","https://custom.example.invalid/listing/%").order("created_at",{ascending:false}).limit(50);
+  return q.error?reply({error:"Custom queue unavailable"},503):reply({sandbox:true,requests:q.data||[]});
+ }
+ if(x.action==="custom_review"){
+  if(!uuid.test(x.request_id||"")||!uuid.test(x.event_id||"")||!["accept","reject","prepare","receipt","absence","unable"].includes(x.decision)||typeof x.expected!=="string")return reply({error:"Invalid fictional review"},400);
+  return send("staging_review_custom",{p_operator:user.id,p_event:x.event_id,p_request:x.request_id,p_expected:x.expected,p_action:x.decision});
+ }
  if(x.action==="billing_reconciliation"){
   const key=Deno.env.get("STRIPE_SECRET_KEY")||"";
   if(x.plan!==undefined&&!["basic_monthly","plus_monthly"].includes(x.plan))return reply({error:"Invalid plan"},400);
