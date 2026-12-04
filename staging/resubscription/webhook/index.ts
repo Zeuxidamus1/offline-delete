@@ -1,4 +1,5 @@
 import {createClient} from "npm:@supabase/supabase-js@2.119.2";
+import {quoteFromJournal,verifyConfirmedChange,verifyPlanChangeInvoice} from "./confirmed-change.mjs";
 const respond=(value:unknown,status=200)=>new Response(JSON.stringify(value),{status,headers:{"Content-Type":"application/json","Cache-Control":"no-store"}});
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function constantTimeEqual(a:string,b:string){
@@ -75,7 +76,7 @@ Deno.serve(async request=>{
  const url=Deno.env.get("SUPABASE_URL"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
  const basic=Deno.env.get("STRIPE_BASIC_MONTHLY_PRICE_ID");
  const plus=Deno.env.get("STRIPE_PLUS_MONTHLY_PRICE_ID");
- if(url!=="https://axplxnnqsdfxtvgcgvnj.supabase.co"||!secret?.startsWith("sk_test_")||!signing?.startsWith("whsec_")||!service||!basic||!plus)
+ if(url!=="https://axplxnnqsdfxtvgcgvnj.supabase.co"||!secret?.startsWith("sk_test_")||!signing?.startsWith("whsec_")||!service||!basic||!plus||Deno.env.get("SUBSCRIPTION_LIVE_APPROVED")==="true"||Deno.env.get("SUBSCRIPTION_CHECKOUT_ENABLED")==="true")
   return respond({error:"Subscription webhook not configured"},503);
  const raw=await request.text();
  if(raw.length>200000)return respond({error:"Payload too large"},413);
@@ -158,10 +159,30 @@ Deno.serve(async request=>{
   const plan=priceId===basic?"basic_monthly":priceId===plus?"plus_monthly":null;
   if(!plan||sub.metadata?.plan_code!==plan)return respond({error:"Subscription plan mismatch"},409);
   const {data:existing,error:existingError}=await db.from("customer_memberships")
-    .select("id,user_id,stripe_customer_id,stripe_subscription_id,stripe_checkout_session_id")
+    .select("id,user_id,plan_code,status,updated_at,stripe_customer_id,stripe_subscription_id,stripe_checkout_session_id")
     .eq("stripe_subscription_id",subscriptionId).maybeSingle();
   if(existingError)return respond({error:"Membership lookup failed"},503);
   if(existing&&existing.user_id!==userId)return respond({error:"Membership ownership mismatch"},409);
+  if(existing?.stripe_customer_id&&existing.stripe_customer_id!==sub.customer)return respond({error:"Stripe customer mismatch"},409);
+  // Never let an unconfirmed Stripe price update overwrite the database plan.
+  // The exact, signed quote and paid proration invoice must be reconciled atomically.
+  if(existing&&existing.plan_code!==plan){
+   if(!["33abdba2-1d4a-4a06-bf4e-521c878007c8","7f4eeec2-a95a-4d72-9b61-d08e4d5d7398"].includes(userId)||!uuid.test(String(sub.metadata?.plan_change_request_id||"")))return respond({error:"Unconfirmed plan change"},409);
+   const j=await db.from("staging_plan_change_journal").select("*").eq("id",sub.metadata.plan_change_request_id).eq("user_id",userId).eq("membership_id",existing.id).maybeSingle();
+   if(j.error||!j.data||!["applying","review_required","applied"].includes(j.data.state)||j.data.old_plan!==existing.plan_code||j.data.new_plan!==plan)return respond({error:"Plan change journal not verified"},409);
+   const q=quoteFromJournal(j.data);
+   const checked=verifyConfirmedChange({quote:q,result:sub,targetPriceId:priceId});
+   verifyPlanChangeInvoice(q,sub.latest_invoice);
+   const done=await db.rpc("staging_complete_plan_change",{p_user:userId,p_request:q.requestId,p_subscription:checked.subscriptionId,p_invoice:checked.invoiceId,p_target:checked.plan});
+   if(done.error||done.data?.applied!==true)return respond({error:"Plan reconciliation pending"},503);
+   const receipt=await db.from("subscription_billing_events").insert({stripe_event_id:event.id,event_type:event.type,subscription_id:subscriptionId});
+   if(receipt.error&&receipt.error.code!=="23505")return respond({error:"Could not record plan event"},503);
+   return respond({received:true,plan_reconciled:true});
+  }
+  if(existing){
+   const pending=await db.from("staging_plan_change_journal").select("id").eq("user_id",userId).eq("membership_id",existing.id).in("state",["applying","review_required"]).limit(1);
+   if(pending.error||pending.data?.length)return respond({error:"Plan reconciliation pending"},503);
+  }
   const {data:attempt,error:attemptError}=await db.from("subscription_checkout_attempts")
     .select("plan_code,stripe_session_id,stripe_customer_id").eq("user_id",userId).maybeSingle();
   if(attemptError)return respond({error:"Session lookup failed"},503);
@@ -194,9 +215,16 @@ Deno.serve(async request=>{
    canceled_at:sub.canceled_at?new Date(sub.canceled_at*1000).toISOString():null,
    updated_at:new Date().toISOString()
   };
-  const {error:membershipError}=await db.from("customer_memberships")
-    .upsert(fields,{onConflict:"stripe_subscription_id"});
-  if(membershipError)return respond({error:"Could not reconcile membership"},503);
+  if(existing){
+   // An older same-plan event must not overwrite a completed change. Update
+   // only the observed row/version and never change its price entitlement.
+   const {plan_code:ignoredPlan,...patch}=fields;
+   const updated=await db.from("customer_memberships").update(patch).eq("id",existing.id).eq("user_id",userId).eq("plan_code",existing.plan_code).eq("updated_at",existing.updated_at).select("id").maybeSingle();
+   if(updated.error||!updated.data)return respond({error:"Membership changed during reconciliation"},503);
+  }else{
+   const inserted=await db.from("customer_memberships").insert(fields);
+   if(inserted.error)return respond({error:"Could not reconcile membership"},503);
+  }
 
   const {data:monitorMembership,error:monitorMembershipError}=await db.from("customer_memberships")
     .select("id").eq("stripe_subscription_id",subscriptionId).eq("user_id",userId).maybeSingle();
