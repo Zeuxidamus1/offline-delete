@@ -86,6 +86,15 @@ Deno.serve(async request=>{
   const history=await db.from("subscription_refund_requests").select("user_id,stripe_subscription_id,stripe_invoice_id,status").eq("user_id",user.id).eq("stripe_subscription_id",subId);
   if(history.error||!Array.isArray(history.data))return reply({error:"Refund history unavailable"},503);
   const mixed=mixedRefundReview({subscription:sub,invoices:invoices.data,now,expectedCents,records:history.data.map((r:any)=>({invoice_id:r.stripe_invoice_id,status:r.status}))});
+  if(input.action==="cancel"){
+   if(!mixed.complex&&(!latest||latest.currency!=="usd"||latest.customer!==sub.customer||latest.amount_paid!==expectedCents))return reply({error:"Verified test invoice required"},409);
+   const reservation=await db.rpc("staging_reserve_cancellation",{p_user:user.id,p_membership:membership.id});
+   if(reservation.error||reservation.data!==true)return reply({error:"Cancellation blocked by unresolved plan change"},409);
+   // Re-read after reserving: a completed price change may have won the race
+   // between initial Stripe validation and the database reservation.
+   const fresh=await stripe("subscriptions/"+encodeURIComponent(subId),key);
+   if(fresh.id!==subId||fresh.livemode!==false||fresh.customer!==sub.customer||fresh.metadata?.user_id!==user.id||fresh.metadata?.plan_code!==plan||fresh.items?.data?.length!==1||fresh.items.data[0]?.price?.id!==sub.items.data[0]?.price?.id||fresh.latest_invoice!==sub.latest_invoice||fresh.status!==sub.status||Boolean(fresh.cancel_at_period_end)!==Boolean(sub.cancel_at_period_end))return reply({error:"Billing changed. Refresh cancellation preview or contact support."},409);
+  }
   if(mixed.complex){
    const message="Plan changes or credits require individual refund review. No automatic cash refund will be issued. Cancellation stops future renewal; eligible refunds remain subject to support review.";
    if(input.action==="preview")return final({mode:"preview_only",writes:0,action:alreadyCanceled?"already_canceled":"cancel_at_period_end",refund_status:"review_required",refund_cents:null,eligible_invoice_count:mixed.candidates.length,category:"manual_review",can_confirm:!alreadyCanceled||mixed.candidates.length>0,plan,status:sub.status,case_preserved:true,message});
