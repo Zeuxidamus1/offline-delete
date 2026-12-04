@@ -15,13 +15,15 @@ Deno.serve(async req=>{
  try{
  const auth=createClient(url,anon,{auth:{persistSession:false}});
  const {data:{user},error:authErr}=await auth.auth.getUser(token);
- if(authErr||!user||user.is_anonymous||!user.email_confirmed_at||!((user.id==="33abdba2-1d4a-4a06-bf4e-521c878007c8"&&user.email==="test.basic@example.com")||(user.id==="7f4eeec2-a95a-4d72-9b61-d08e4d5d7398"&&user.email==="test.plus@example.com")))return reply({error:"Fictional test account required"},403);
+ if(authErr||!user||user.is_anonymous||!user.email_confirmed_at||!((user.id==="33abdba2-1d4a-4a06-bf4e-521c878007c8"&&user.email==="test.basic@example.com")||(user.id==="7f4eeec2-a95a-4d72-9b61-d08e4d5d7398"&&user.email==="test.plus@example.com")||(user.id==="08832044-254c-4b5c-aef1-8fb89435537e"&&user.email==="test.renewal@example.com")))return reply({error:"Fictional test account required"},403);
  const db=createClient(url,service,{auth:{persistSession:false}});
  const allow=await db.from("staging_phase2_allowed_users").select("user_id").eq("user_id",user.id).maybeSingle();
  if(allow.error||!allow.data)return reply({error:"Fictional test account required"},403);
  const {data:m,error:me}=await db.from("customer_memberships").select("id,user_id,plan_code,status,stripe_subscription_id,stripe_customer_id,current_period_end").eq("user_id",user.id).order("created_at",{ascending:false}).order("id",{ascending:false}).limit(1).maybeSingle();
  if(me)return reply({error:"Membership history unavailable"},503);
  if(!m||!["basic_monthly","plus_monthly"].includes(m.plan_code))return reply({error:"Fictional membership history required"},403);
+ const renewalFixture=user.id==="08832044-254c-4b5c-aef1-8fb89435537e";
+ if(renewalFixture&&(m.plan_code!=="plus_monthly"||m.stripe_customer_id!=="cus_VkIjfn5W2gCqVp"||m.stripe_subscription_id!=="sub_1Uio9Q2HuTlbtd8V5jf80RG1"))return reply({error:"Renewal fixture membership mismatch"},403);
  const plan=m.plan_code;
  const changes=await db.from("staging_plan_change_journal").select("state,new_plan,old_plan,consent_version,consent_text,signed_at,completed_at").eq("user_id",user.id).eq("membership_id",m.id).order("created_at",{ascending:false}).limit(100);
  if(changes.error)return reply({error:"Plan change history unavailable"},503);
