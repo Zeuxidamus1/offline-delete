@@ -1,7 +1,7 @@
 # Remaining configuration and launch gates
 
 ## Brand and business decisions
-- Confirm permanent business name and domain; verify availability before registration.
+- Business name selected: Parish Digital. Intended domain: parishdigital.net. Verify domain ownership/registration and trademark clearance; configure DNS and TLS only after launch approval.
 - Confirm customer-facing support address, refund/cancellation terms, additional service fees and transfer timelines.
 - Review local business registration, tax, contractual and departmental outside-employment requirements with qualified professionals.
 - Review the draft service policies; do not publish them as finalized legal terms.

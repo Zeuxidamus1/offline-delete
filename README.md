@@ -1,4 +1,6 @@
-# Bayou Web Studio (working name)
+# Parish Digital
+
+Intended business domain: **parishdigital.net**. This is the selected domain, not an active production deployment.
 
 An isolated business pivot to website design and maintenance for small businesses. **Development and staging only; not an approved public launch.** The original branch and legacy data are preserved.
 
@@ -22,7 +24,7 @@ Open http://127.0.0.1:3000. Use **Client login** to switch between two fictional
 - Extras are quoted and accepted before payment/work. New projects use configurable prices; existing projects preserve the agreed amount.
 - Customers own their domains; domain fees and premium integrations are extra.
 
-The public site, six fictional portfolio examples, admin dashboard, customer dashboard and project/maintenance workflow are in `public/`. The central state machine and limits are in `supabase/functions/_shared/domain.mjs`. The local HTTP server and test harness share those rules. The sandbox UI uses a temporary brand and placeholders; final name, domain, support details, service agreement and pricing for extras require business approval.
+The public site, six fictional portfolio examples, admin dashboard, customer dashboard and project/maintenance workflow are in `public/`. The central state machine and limits are in `supabase/functions/_shared/domain.mjs`. The local HTTP server and test harness share those rules. The studio uses the selected Parish Digital name and parishdigital.net domain; support details, service agreement, pricing for extras, and public domain configuration still require business approval.
 
 ## Staging
 

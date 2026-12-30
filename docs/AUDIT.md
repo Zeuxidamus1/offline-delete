@@ -31,3 +31,7 @@ Edge Functions were uploaded successfully; actual authenticated invocation, prov
 ## Owner-only review version
 
 https://bayou-web-studio-sandbox.jrusso332623.chatgpt.site is a separately hosted, private fictional demonstration using the same UI and shared business rules. Demo state and uploads stay in the browser; it is not connected to the staging database, Stripe, or email. Do not enter real customer or payment data. The original GitHub main branch remains unchanged.
+
+## Branding decision
+
+Parish Digital is the chosen business name; parishdigital.net is the intended production domain. The owner-only preview keeps its existing temporary URL to preserve access and browser-local demo data. No DNS, registration, public deployment, or live billing changes were made.

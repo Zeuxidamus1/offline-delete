@@ -13,7 +13,7 @@ Deno.serve(async req=>{
   const raw=await req.text();if(raw.length>1500000)throw new DomainError("Request too large",413);
   const {path,method,body:b={}}=JSON.parse(raw);const {db,auth}=clients();
   const cfg=await db.from("studio_config").select("pricing").eq("id",true).single();fail(cfg.error);
-  if(path==="config")return reply({brand:env("STUDIO_BRAND")||"Bayou Web Studio",demo:false,pricing:cfg.data.pricing});
+  if(path==="config")return reply({brand:env("STUDIO_BRAND")||"Parish Digital",domain:"parishdigital.net",demo:false,pricing:cfg.data.pricing});
   if(path==="inquiry"&&method==="POST"){
    const ip=req.headers.get("cf-connecting-ip")||"unknown";await rate(db,"contact:"+ip,5,3600);
    if(!str(b.name)||!str(b.email).includes("@")||!str(b.message))throw new DomainError("Name, email and message required");

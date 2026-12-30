@@ -1,7 +1,7 @@
 import {api,remoteAuth,isDemo} from './auth.js';
 import {portfolio,shot,demoPage} from './portfolio.js';
 const main=document.querySelector('#main'),toast=document.querySelector('#toast');
-let config={brand:'Bayou Web Studio',pricing:{development:49900,maintenance:1999,minutes:15,revisionRounds:2}},user=null,tab='Overview',projectTab='Overview',selection=null,loadedProjects=[],loading=false;
+let config={brand:'Parish Digital',domain:'parishdigital.net',pricing:{development:49900,maintenance:1999,minutes:15,revisionRounds:2}},user=null,tab='Overview',projectTab='Overview',selection=null,loadedProjects=[],loading=false;
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:(n%100)?2:0}).format((n||0)/100);
 const date=s=>s?new Date(s).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'—';
