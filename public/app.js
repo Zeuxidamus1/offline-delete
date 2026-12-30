@@ -1,225 +1,98 @@
-import { sources } from './sources.js';
-
-const request = fetch;
-const root = document.querySelector('#workspace');
-const notice = document.querySelector('#notice');
-const nav = [...document.querySelectorAll('[data-view]')];
-const selected = new Set();
-let state;
-let view = 'scan';
-let working = false;
-
-function el(tag, value, attrs = {}) {
-  const node = document.createElement(tag);
-  if (value !== undefined) node.textContent = value;
-  for (const [name, val] of Object.entries(attrs)) node.setAttribute(name,val);
-  return node;
+import {api,remoteAuth,isDemo} from './auth.js';
+import {portfolio,shot,demoPage} from './portfolio.js';
+const main=document.querySelector('#main'),toast=document.querySelector('#toast');
+let config={brand:'Bayou Web Studio',pricing:{development:49900,maintenance:1999,minutes:15,revisionRounds:2}},user=null,tab='Overview',projectTab='Overview',selection=null,loadedProjects=[],loading=false;
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:(n%100)?2:0}).format((n||0)/100);
+const date=s=>s?new Date(s).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'—';
+const link=u=>{try{const x=new URL(u);return ['https:','http:'].includes(x.protocol)?esc(x.href):'#'}catch{return '#'}};
+const button=(label,action,extra='')=>`<button type="button" class="button ${extra}" data-action="${esc(action)}">${esc(label)}</button>`;
+const field=(name,label,value='',type='text',wide=false,required=false)=>`<label class="field${wide?' wide':''}">${esc(label)}${type==='textarea'?`<textarea name="${name}" ${required?'required':''}>${esc(value)}</textarea>`:`<input name="${name}" type="${type}" value="${esc(value)}" ${required?'required':''}>`}</label>`;
+const select=(name,label,options,value='')=>`<label class="field">${esc(label)}<select name="${esc(name)}" required><option value="">Select</option>${options.map(v=>`<option${v===value?' selected':''}>${esc(v)}</option>`).join('')}</select></label>`;
+const notice=(msg,error=false)=>`<div class="alert${error?' error':''}">${esc(msg)}</div>`;
+function notify(msg,error=false){toast.textContent=msg;toast.className='show'+(error?' error':'');clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>toast.className='',5000)}
+const pageHeader=(title,desc)=>`<section class="page-header"><div class="container"><h1>${esc(title)}</h1><p>${esc(desc)}</p></div></section>`;
+const cta=()=>`<section class="cta"><div class="container"><div><h2>Ready for your own website?</h2><p>Tell us about your business and we'll take it from there.</p></div><a class="button primary" href="#start">Get started ↗</a></div></section>`;
+const features=[['↗','Built for your business','A polished, mobile-friendly website tailored to your business.'],['◎','Simple pricing','One development fee, one affordable maintenance plan.'],['✓','Handled for you','Hosting, SSL, backups and small updates without the hassle.'],['⌁','Local-first support','Serving small businesses across Acadiana and beyond.']];
+function featureSection(){return `<section class="section"><div class="container"><div class="section-head"><div><h2>Everything you need to get online.</h2><p>Focus on your business. We take care of your website.</p></div></div><div class="features">${features.map(f=>`<article class="card"><div class="feature-icon" aria-hidden="true">${f[0]}</div><h3>${f[1]}</h3><p>${f[2]}</p></article>`).join('')}</div></div></section>`}
+function priceSection(){const p=config.pricing;return `<section class="section alt" id="pricing-section"><div class="container"><div class="section-head"><div><h2>Clear pricing. No guesswork.</h2><p>Everything you need to launch and maintain a small business website.</p></div></div><div class="pricing-grid"><article class="card pricing-card"><h3>Website development</h3><div class="price">${money(p.development)} <small>one time</small></div><p>Your own custom, professional website.</p><hr><ul><li>Up to five standard pages</li><li>Mobile-friendly custom design</li><li>Contact forms, hours and social links</li><li>Basic SEO and domain setup</li><li>${p.revisionRounds} rounds of reasonable revisions</li><li>Deployment after approval</li></ul><p class="subtle">50% deposit to begin. Remaining 50% before publication.</p><a href="#start" class="button primary">Start your project ↗</a></article><article class="card pricing-card price-dark"><h3>Website maintenance</h3><div class="price">${money(p.maintenance)}<small> / month</small></div><p>We keep your website running while you run your business.</p><hr><ul><li>Standard website hosting and SSL</li><li>Availability monitoring and backups</li><li>Routine security maintenance</li><li>${p.minutes} minutes of minor updates monthly</li><li>Technical support</li><li>Routine requests targeted within 2–3 business days</li></ul><p class="subtle">Starts after launch with your billing approval. Unused time does not roll over.</p><a href="#faq" class="button">Explore maintenance details</a></article></div><p class="subtle">Domain registration, premium integrations, extra pages, redesigns and additional updates are quoted separately.</p></div></section>`}
+function portfolioSection(all=false){return `<section class="section"><div class="container"><div class="section-head"><div><h2>Designed for businesses like yours.</h2><p>Explore fictional examples of the kinds of websites we can build.</p></div>${all?'':'<a class="button" href="#portfolio">Explore all examples →</a>'}</div><div class="portfolio-grid">${(all?portfolio:portfolio.slice(0,3)).map(p=>`<article class="card portfolio-card"><a href="#demo/${p.slug}" aria-label="Preview ${p.name}">${shot(p)}</a><h3>${p.name}</h3><p>${p.type} · Example website</p><a class="portfolio-link" href="#demo/${p.slug}">Live-style preview →</a></article>`).join('')}</div></div></section>`}
+function stepsSection(){return `<section class="section"><div class="container"><div class="section-head"><div><h2>From idea to online in four steps.</h2></div></div><div class="features steps">${[['Tell us about your business','Complete a short onboarding form and choose your preferences.'],['Start your project','Pay the 50% deposit and we begin designing your site.'],['Review your website','Preview your site, request revisions, and approve your final version.'],['Launch and maintain','Pay the balance, go live, and authorize your monthly maintenance.']].map(s=>`<div class="card step"><h3>${s[0]}</h3><p>${s[1]}</p></div>`).join('')}</div></div></section>`}
+const faqs=[['What is included in the website package?','Up to five standard pages, mobile-friendly design, a contact form, business details, basic search engine optimization, domain configuration, and two reasonable revision rounds.'],['What does the maintenance subscription cover?','Hosting, SSL, routine maintenance, monitoring, backups, technical support and 15 minutes of minor text or image changes per month. Unused time does not roll over.'],['What if I need more than the included time?','We will provide a separate quote and wait for your approval before beginning additional billable work.'],['Do I own my domain?','Yes. Domain registration is billed separately and you retain ownership. We coordinate domain configuration with you.'],['Can I cancel the maintenance plan?','Yes. Cancel for the end of your current billing period. We will coordinate the transfer of your website and domain before hosted services end. Final terms are subject to the signed agreement.'],['Do you build online stores?','Our standard package is designed for simple business websites. Advanced commerce, bookings and integrations require a separate quote.'],['How quickly are updates completed?','Our target is two to three business days for routine requests, depending on scope and availability.'],['Will my site rank first on Google?','We include basic search-friendly structure and metadata. Search rankings depend on many factors and are not guaranteed.']];
+function faqSection(){return `<section class="section alt"><div class="container faq"><h2>Frequently asked questions</h2>${faqs.map(f=>`<details><summary>${f[0]}</summary><p>${f[1]}</p></details>`).join('')}</div></section>`}
+function home(){return `<section class="hero"><div class="container hero-inner"><div><div class="eyebrow">Website design · Acadiana, Louisiana</div><h1>A website that works <span>as hard as you do.</span></h1><p class="lead">Professional websites for small businesses. Built for you, maintained for you, and priced without surprises.</p><div class="actions"><a href="#start" class="button primary">Get your website ↗</a><a href="#portfolio" class="button">View our work →</a></div><div class="hero-note"><span><b class="check">✓</b> ${money(config.pricing.development)} to build</span><span><b class="check">✓</b> ${money(config.pricing.maintenance)}/mo upkeep</span><span><b class="check">✓</b> You own your domain</span></div></div><div class="mock-wrap" aria-label="Example landscaping website preview"><div class="browser"><div class="browser-top"><i class="dot"></i><i class="dot"></i><i class="dot"></i><span class="browser-address">cypresslawn.example</span></div><div class="mock-nav"><span class="mock-logo">CYPRESS LAWN CO.</span><span>Services &nbsp; About &nbsp; Contact</span></div><div class="mock-hero"><div class="mock-copy"><div class="mock-label">LOCAL LAWN CARE</div><b>Grounds worth coming home to.</b><p>Beautiful outdoor spaces, made easy.</p><span class="mock-btn">Get an estimate →</span></div><div class="mock-img"></div></div><div class="mock-strip"><span>✓ Lawn care</span><span>✓ Landscaping</span><span>✓ Maintenance</span></div></div><div class="float-card"><span class="ok-circle">✓</span><div><strong>Designed for every device</strong>Fictional portfolio preview</div></div></div></div></section>${featureSection()}${portfolioSection()}${priceSection()}${stepsSection()}${faqSection()}${cta()}`}
+function contact(){return pageHeader('Let’s talk about your business.','Have questions about a website, maintenance, or a custom quote?')+`<section class="section"><div class="container split"><div><h2>Tell us what you need.</h2><p>Serving Lafayette, Youngsville, New Iberia, and businesses across Louisiana. A routine inquiry is targeted within two to three business days.</p>${isDemo()?notice('Preview only: inquiries are saved locally and no email is sent.'):''}</div><form class="card" data-form="inquiry">${field('name','Your name','','text',false,true)}${field('email','Email address','','email',false,true)}${field('message','What can we help with?','','textarea',false,true)}<button class="button primary">Send inquiry</button></form></div></section>`}
+function login(){return pageHeader('Client portal','Manage your website, payments and maintenance requests.')+`<section class="section"><div class="container"><div class="card auth-box"><h2>${isDemo()?'Explore the sandbox':'Sign in'}</h2>${isDemo()?`<p>Choose a fictional account. No real payment or customer information is used.</p><div class="actions">${button('Customer demo','login-customer','primary')}${button('Administrator demo','login-admin')}${button('Second customer','login-customer2')}</div>`:`<form data-form="login">${field('email','Email','','email',false,true)}${field('password','Password','','password',false,true)}<button class="button primary">Sign in</button></form><hr><div class="actions">${button('Create account','register')}${button('Reset password','recover')}</div>`}</div></div></section>`}
+const intakeFields=[['business','Business name'],['owner','Owner name'],['email','Business email','email'],['phone','Phone','tel'],['address','Business address'],['serviceArea','Service area'],['hours','Operating hours'],['domain','Existing domain'],['existingSite','Existing website'],['social','Social media links'],['description','Business description','textarea',true],['services','Services offered','textarea',true],['colors','Preferred colors'],['design','Design preferences'],['requirements','Special requirements','textarea',true]];
+const industries=['Barbershop','Hair salon','Restaurant','Food truck','Auto detailing','Mechanic','Landscaping','Pressure washing','Construction','Electrician','Plumber','Independent contractor','Retail business','Professional services','Other'];
+const categories=['Update business hours','Change contact information','Replace photographs','Update services','Change website text','Report a technical issue','Request a new feature','Other'];
+const stat=(label,value)=>`<div class="card stat"><p>${esc(label)}</p><strong>${esc(value)}</strong></div>`;
+const status=s=>`<span class="badge${/Awaiting|past_due|Open/.test(s)?' warn':''}">${esc(s)}</span>`;
+const panel=(title,contents)=>`<section class="card panel"><h3>${esc(title)}</h3>${contents}</section>`;
+const projectItem=p=>`<a href="#project/${p.id}" class="project-item" data-search="${esc((p.intake.business||'')+' '+p.number+' '+p.customerEmail+' '+p.stage)}"><div><strong>${esc(p.intake.business||'Untitled website')}</strong><small>${esc(p.number)} · ${esc(p.customerEmail)}</small></div>${status(p.stage)}</a>`;
+function shell(content,active='Overview'){const labels=user?.role==='admin'?['Overview','Projects','Inquiries','Pricing']:['Overview','Projects'];return `<section class="dashboard"><div class="container dash-layout"><aside class="side" aria-label="Dashboard navigation"><h4>${user?.role==='admin'?'Studio admin':'Client workspace'}</h4>${labels.map(l=>`<button class="${active===l?'active':''}" data-action="tab-${l}">${l}</button>`).join('')}<button data-action="logout">Sign out</button></aside><div class="workspace">${content}</div></div></section>`}
+async function dashboard(){if(!user){main.innerHTML=login();return}const d=await api('projects');loadedProjects=d.projects;const admin=user.role==='admin';let content=`<div class="dash-header"><div><h1>${admin?'Studio dashboard':'Your websites'}</h1><p>${esc(user.email)} · ${isDemo()?'Fictional sandbox':'Authenticated account'}</p></div>${admin?'':button('New website project','new-project','primary')}</div>`;
+ if(admin&&tab==='Overview'){const s=d.stats;content+=`<div class="stats">${stat('Total customers',s.customers)}${stat('Active maintenance',s.active)}${stat('Monthly recurring revenue',money(s.mrr))}${stat('Outstanding invoices',money(s.outstanding))}${stat('Active projects',s.projects)}${stat('Pending approvals',s.pending)}${stat('Open requests',s.requests)}${stat('Published sites',s.completed)}${stat('Gross receipts',money(s.revenue))}${stat('Recorded expenses',money(s.costs))}${stat('Failed payments',s.failed)}${stat('Cancelled plans',s.cancelled)}</div>`;const renew=d.projects.filter(p=>p.domainRenewal).sort((a,b)=>a.domainRenewal.localeCompare(b.domainRenewal));if(renew.length)content+=panel('Domain renewals',renew.map(p=>`<p>${esc(p.intake.business)} · ${date(p.domainRenewal)}</p>`).join(''))}
+ if(admin&&tab==='Pricing'){content+=panel('Price and allowance configuration',`<p>Changes apply to new projects only. Existing agreements retain their saved prices.</p><form data-form="pricing" class="form-grid">${Object.entries(config.pricing).map(([k,v])=>field(k,k==='minutes'?'Included minutes':k==='revisionRounds'?'Included revisions':k+' (cents)',v,'number')).join('')}<div class="wide"><button class="button primary">Save settings</button></div></form>`)}
+ else if(admin&&tab==='Inquiries'){content+=panel('Customer inquiries',d.inquiries.length?d.inquiries.map(i=>`<div class="project-item"><div><strong>${esc(i.name)}</strong><small>${esc(i.email)} · ${date(i.at)}</small><p>${esc(i.message)}</p></div></div>`).join(''):'<p>No inquiries yet.</p>')}
+ else {content+=panel(admin?'Projects':'Current projects',`<div class="toolbar"><input id="project-search" aria-label="Search projects" placeholder="Search projects…">${admin?button('Export CSV','export'):''}</div><div class="project-list">${d.projects.length?d.projects.map(projectItem).join(''):'<p>No projects yet. '+(admin?'New customer projects will appear here.':'Start a website project to get going.')+'</p>'}</div>`)}
+ main.innerHTML=shell(content,tab)
 }
-function button(label, run, primary = false) {
-  const node=el('button',label,{ type:'button',class:primary?'primary':'secondary' });
-  node.addEventListener('click',run);
-  return node;
+function remainingAllowance(p){return Math.max(0,p.pricing.minutes-p.requests.reduce((s,r)=>s+(r.work||[]).filter(w=>w.periodStart===p.subscription.periodStart&&p.subscription.periodStart).reduce((n,w)=>n+w.included,0),0))}
+const actionForm=(action,fields,label,extra='')=>`<form data-command="${action}" ${extra}>${fields}<button class="button primary">${label}</button></form>`;
+function payForm(kind,amount,quoteId=''){return `<form data-form="checkout"><input type="hidden" name="kind" value="${kind}"><input type="hidden" name="quoteId" value="${esc(quoteId)}"><label class="checkbox-label"><input name="confirm" type="checkbox" required> I authorize ${kind==='maintenance'?money(amount)+' per month starting now':money(amount)+' one-time payment'}${isDemo()?' (simulated; no money is charged)':''}.</label><button class="button primary">${isDemo()?'Simulate':'Continue to secure checkout for'} ${money(amount)}${kind==='maintenance'?'/mo':''}</button></form>`}
+function intake(p){return panel('Business details',p.submitted?`<div class="form-grid">${intakeFields.map(([k,l])=>`<div><small class="muted">${esc(l)}</small><p>${esc(p.intake[k]||'—')}</p></div>`).join('')}<div><small>Industry</small><p>${esc(p.intake.industry)}</p></div></div>`:`<form data-form="intake"><div class="form-grid">${intakeFields.map(([n,l,t,w])=>field(n,l,p.intake[n]||'',t||'text',!!w,['business','owner','email','description'].includes(n))).join('')}${select('industry','Industry',industries,p.intake.industry||'')}</div><div class="actions"><button type="submit" class="button" name="intent" value="draft" formnovalidate>Save draft</button><button type="submit" class="button primary" name="intent" value="submit">Submit onboarding</button></div></form>`)}
+function overview(p,admin){const half=Math.round(p.pricing.development/2),rest=p.pricing.development-half;let a='';
+ if(!admin&&!p.submitted)a+=notice('Complete your business information to start your project.')+button('Continue onboarding','pt-Intake','primary');
+ if(!admin&&p.stage==='Awaiting deposit')a+=`<p>50% deposit is due before we begin.</p>`+payForm('deposit',half);
+ if(admin&&p.stage==='Development in progress')a+=actionForm('preview',field('url','Preview URL','','url',false,true),'Send preview')+ '<hr>'+actionForm('request-info',field('message','Information needed','','textarea',false,true),'Request information');
+ if(admin&&p.stage==='Awaiting customer information')a+=notice('Waiting for the customer to supply the requested information.');
+ if(!admin&&p.stage==='Awaiting customer information')a+=actionForm('provide-info',field('message','Additional information','','textarea',false,true),'Send information');
+ if(admin&&p.stage==='Revisions in progress')a+=actionForm('preview',field('url','Updated preview URL',p.preview,'url',false,true),'Send revised preview');
+ if(p.preview&&['Customer review','Awaiting final approval','Revisions in progress','Awaiting final payment','Ready for publication'].includes(p.stage)){a+=`<p>Preview version ${p.previewVersion} · ${p.revisions}/${p.pricing.revisionRounds} included revision rounds used.</p><a class="button" href="${link(p.preview)}" target="_blank" rel="noopener noreferrer">Open website preview ↗</a>`;if(!admin&&['Customer review','Awaiting final approval'].includes(p.stage))a+=actionForm('approve',`<input type="hidden" name="version" value="${p.previewVersion}"><label class="checkbox-label"><input type="checkbox" name="confirm" required> I approve this version for publication.</label>`,'Approve version')+(p.stage==='Customer review'&&p.revisions<p.pricing.revisionRounds?actionForm('revision',field('message','Revision details','','textarea',false,true),'Request revision'):'');if(admin&&p.stage==='Customer review')a+=actionForm('request-approval','','Request final approval')}
+ if(!admin&&p.stage==='Awaiting final payment')a+=payForm('balance',rest);
+ if(admin&&p.stage==='Ready for publication')a+=notice('Both payments and final approval verified. Record the deployment after verifying the live HTTPS site.')+actionForm('publish',field('url','Verified website HTTPS URL','','url',false,true)+field('domainRenewal','Domain renewal date','','date'),'Record publication');
+ if(p.siteUrl)a+=`<p><a class="button" href="${link(p.siteUrl)}" target="_blank" rel="noopener noreferrer">Visit website ↗</a></p>`;
+ if(!admin&&p.stage==='Published')a+=`<p>Start your monthly maintenance now that your website is published.</p>`+payForm('maintenance',p.pricing.maintenance);
+ if(p.subscription.status==='active')a+=`<p>Maintenance active · ${remainingAllowance(p)} included minutes remaining.</p>`+button('Maintenance requests','pt-Maintenance','primary');
+ if(!a)a='<p>Your project is waiting for the studio’s next update.</p>';
+ return panel('Current status',`<div class="toolbar">${status(p.stage)} <span class="subtle">Updated ${date(p.updatedAt)}</span></div>${a}`)+panel('Project summary',`<div class="split"><div><p class="muted">Development fee</p><h3>${money(p.pricing.development)}</h3></div><div><p class="muted">Monthly maintenance</p><h3>${money(p.pricing.maintenance)}</h3></div></div>`);
 }
-function external(url,label) {
-  return el('a',label,{ href:url,target:'_blank',rel:'noopener noreferrer' });
-}
-function group(...items) {
-  const node=el('div',undefined,{class:'actions'});
-  node.append(...items);
-  return node;
-}
-function field(label,name,type,attributes={}) {
-  const wrapper=el('label',label,{class:'field'});
-  wrapper.append(el('input',undefined,{name,type,...attributes}));
-  return wrapper;
-}
-function check(label,name) {
-  const wrapper=el('label',undefined,{class:'check'});
-  wrapper.append(el('input',undefined,{type:'checkbox',name,required:''}),label);
-  return wrapper;
-}
-function form(run,...children) {
-  const node=el('form');
-  node.append(...children);
-  node.addEventListener('submit',event=>{
-    event.preventDefault();
-    run(new FormData(node));
-  });
-  return node;
-}
-function submit(label) {
-  return el('button',label,{type:'submit',class:'primary'});
-}
-function go(next) {
-  view=next;
-  notice.textContent='';
-  render();
-}
-async function call(payload, next) {
-  if (working) return;
-  working=true;
-  root.setAttribute('aria-busy','true');
-  notice.textContent='';
-  const disabled=[...root.querySelectorAll('button:not(:disabled)')];
-  disabled.forEach(node=>node.disabled=true);
-  try {
-    const response=await request('/api/workspace',payload ? {
-      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)
-    } : {});
-    const data=await response.json();
-    if (!response.ok) throw new Error(data.error);
-    state=data;
-    if (payload?.action==='delete') {
-      selected.clear();
-      await request('/api/workspace');
-    }
-    if (next) view=next;
-    render();
-    if (payload?.action==='delete') notice.textContent='Workspace data deleted.';
-  } catch (error) {
-    notice.textContent=error.message || 'Please try again.';
-  } finally {
-    working=false;
-    root.setAttribute('aria-busy','false');
-    disabled.forEach(node=>node.disabled=false);
-  }
-}
-function scan() {
-  root.append(el('h2','Start a privacy scan'));
-  if (state.verified) {
-    root.append(el('p',state.demo?'Your fictional scan is ready to review.':'Your phone is verified. Search the supported sources directly, then add the profile links you want to review.'));
-    root.append(group(button('Review Matches',()=>go('review'),true)));
-    if (!state.demo) {
-      root.append(el('p','Use your city and state to narrow the search on each source.'));
-      const links=group(...sources.map(source=>external('https://www.'+source.domain,'Search '+source.name)));
-      root.append(links);
-    }
-    return;
-  }
-  if (state.hosted) {
-    root.append(el('p','Try the full workflow with fictional listings. This preview sends no SMS or removal requests.'),
-      group(button('Load Fictional Matches',()=>call({action:'demo'},'review'),true)));
-    return;
-  }
-  if (state.pending) {
-    root.append(el('p',state.demo?'Enter 123456 to simulate phone verification.':'Enter the six digit code sent to your phone.'));
-    root.append(form(data=>call({action:'verify',code:data.get('code')},'review'),
-      field('Verification code','code','text',{required:'',inputmode:'numeric',pattern:'[0-9]{6}',autocomplete:'one-time-code'}),
-      group(submit('Verify Phone'))));
-    return;
-  }
-  root.append(el('p',state.demo?'Use fictional details or load sample matches below.':'Enter your details to begin. Your name and date of birth are discarded after validation. Your phone is shared with the verification provider.'));
-  const fields=el('div',undefined,{class:'fields'});
-  fields.append(field('Full name','name','text',{required:'',maxlength:'100',autocomplete:state.demo?'off':'name'}),
-    field('Date of birth','dob','date',{required:''}),
-    field('Phone number','phone','tel',{required:'',placeholder:'+1 202 555 0100',autocomplete:state.demo?'off':'tel'}),
-    field('City and state (optional)','city','text',{maxlength:'100',placeholder:'New Iberia, LA'}));
-  root.append(form(data=>call({action:'scan',name:data.get('name'),dob:data.get('dob'),phone:data.get('phone'),
-    city:data.get('city'),agree:data.has('self')}),fields,check('I confirm this information belongs to me.','self'),group(submit(state.demo?'Get Demo Code':'Send Verification Code'))));
-  if (state.demo) root.append(group(button('Load Fictional Matches',()=>call({action:'demo'},'review'))));
-}
-function card(item) {
-  const source=sources.find(source=>source.id===item.source);
-  const node=el('article',undefined,{class:'card'});
-  const header=el('div',undefined,{class:'card-header'});
-  header.append(el('h3',source.name),el('span',item.status,{class:'badge'}));
-  node.append(header,item.url.includes('example.invalid') ? el('p',item.url) : external(item.url,'Open exact listing'));
-  node.append(el('p',item.confidence+' · '+item.evidence.join(', ')));
-  return {node,source};
-}
-function review() {
-  root.append(el('h2','Review matches'),el('p','Confirm each listing that belongs to you before requesting removal.'));
-  if (!state.verified) {
-    root.append(el('p','Start a scan to review listings.',{class:'empty'}),group(button('Start Scan',()=>go('scan'),true)));
-    return;
-  }
-  const listings=state.listings.filter(item=>['Needs Review','Ready to Submit'].includes(item.status));
-  const ready=listings.filter(item=>item.status==='Ready to Submit');
-  if (!listings.length) root.append(el('p','There are no listings waiting for review.',{class:'empty'}));
-  for (const item of listings) {
-    const {node}=card(item);
-    if (item.status==='Needs Review') node.append(group(
-      button('Confirm Match',()=>call({action:'confirm',id:item.id}),true),
-      button('Dismiss',()=>call({action:'dismiss',id:item.id}))));
-    else {
-      const label=el('label',undefined,{class:'check'});
-      const box=el('input',undefined,{type:'checkbox'});
-      box.checked=selected.has(item.id);
-      box.addEventListener('change',()=>box.checked?selected.add(item.id):selected.delete(item.id));
-      label.append(box,'Include this listing in my request');
-      node.append(label);
-    }
-    root.append(node);
-  }
-  if (ready.length) root.append(form(data=>{
-    const ids=ready.filter(item=>selected.has(item.id)).map(item=>item.id);
-    call({action:'submit',ids,agree:data.has('authorize')},'track');
-  },el('p',state.demo?'The demo simulates a submission. No information is sent.':'Offline Delete sends no information to either broker. The official forms may ask for your name, email, and identifying details for the listing.'),
-  check('I authorize a removal request for the selected listings.','authorize'),group(submit('Submit Removal Requests'))));
-  if (!state.demo) {
-    const add=el('details',undefined,{class:'inline-form'});
-    add.append(el('summary','Add a listing URL'),form(data=>call({action:'add',url:data.get('url')}),
-      field('Exact profile URL','url','url',{required:'',maxlength:'1000'}),group(submit('Add Listing'))));
-    root.append(add);
-  }
-}
-function track() {
-  root.append(el('h2','Track removals'),el('p','See which requests need action and check the exact listings again.'));
-  const items=state.listings.filter(item=>!['Needs Review','Ready to Submit'].includes(item.status));
-  if (!items.length) root.append(el('p','No removal requests yet.',{class:'empty'}),group(button('Review Matches',()=>go('review'),true)));
-  for (const item of items) {
-    const {node,source}=card(item);
-    if (item.status==='Action Needed') {
-      node.append(external(source.optout,'Open official opt-out'),el('p','Complete these steps on the broker’s website.'));
-      const steps=el('ol');
-      for (const step of source.steps) steps.append(el('li',step));
-      node.append(steps,form(data=>call({action:'manual',id:item.id,reference:data.get('reference')}),
-        field('Confirmation reference (optional)','reference','text',{maxlength:'120'}),
-        group(submit('Mark Submitted'))));
-    }
-    if (item.submittedAt) node.append(el('p',(item.reported?'Submission reported ':'Submitted ')+new Date(item.submittedAt).toLocaleString()));
-    if (item.reference) node.append(el('p','Reference '+item.reference));
-    if (item.checkedAt) node.append(el('p','Last checked '+new Date(item.checkedAt).toLocaleString()));
-    if (item.observation) node.append(el('p',({
-      listed:'You reported that the listing is still public.',
-      missing:'You reported that the listing was missing. Removal remains unverified.',
-      unavailable:'You reported that the site was unavailable. Removal remains unverified.'
-    })[item.observation]));
-    if (['Submitted','Still Listed'].includes(item.status)) {
-      if (state.demo) node.append(group(button('Run Demo Recheck',()=>call({action:'recheck',id:item.id}),true)));
-      else {
-        const select=el('select',undefined,{name:'outcome',required:''});
-        for (const [key,label] of [['','Choose an observation'],['listed','Still visible'],['missing','Listing missing'],['unavailable','Site unavailable']]) {
-          select.append(el('option',label,{value:key}));
-        }
-        const label=el('label','What did you see at the exact listing URL?',{class:'field'});
-        label.append(select);
-        node.append(form(data=>call({action:'recheck',id:item.id,outcome:data.get('outcome')}),label,group(submit('Save Observation'))));
-      }
-    }
-    root.append(node);
-  }
-}
-function render() {
-  document.querySelector('#metric-review').textContent=state.listings.filter(item=>item.status==='Needs Review').length;
-  document.querySelector('#metric-progress').textContent=state.listings.filter(item=>['Submitted','Action Needed','Still Listed'].includes(item.status)).length;
-  document.querySelector('#metric-removed').textContent=state.listings.filter(item=>item.status==='Removal Verified').length;
-  if (state.hosted) document.querySelector('.privacy p').textContent='Fictional progress clears when this page reloads.';
-  document.querySelector('#mode').textContent=state.demo?'Demo mode':'Guided opt-outs';
-  document.querySelector('#match-count').textContent=state.listings.filter(item=>item.status==='Needs Review').length || '';
-  const list=document.querySelector('#source-list');
-  list.replaceChildren();
-  for (const source of sources) {
-    const row=el('div',undefined,{class:'source'});
-    row.append(el('h3',source.name),el('span',state.demo?(state.verified?'Simulated scan':'Demo available'):'Manual lookup',{class:'badge'}),external(source.optout,'Official opt-out'));
-    list.append(row);
-  }
-  for (const node of nav) node.setAttribute('aria-current',String(node.dataset.view===view));
-  root.replaceChildren();
-  ({scan,review,track})[view]();
-}
-for (const node of nav) node.addEventListener('click',()=>{ if (state && !working) go(node.dataset.view); });
-document.querySelector('#delete').addEventListener('click',()=>{
-  if (state && confirm('Delete the listings and progress in this workspace?')) call({action:'delete'},'scan');
-});
-call();
+function billing(p,admin){const rows=p.payments.map(x=>`<tr><td>${esc(x.kind)}</td><td>${money(x.amount)}</td><td>${status(x.status)}</td><td>${date(x.at)}</td></tr>`).join('');return panel('Payment history',rows?`<div class="table-scroll"><table><thead><tr><th>Type</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<p>No payments yet.</p>')+panel('Maintenance subscription',`<p>${status(p.subscription.status)} · ${money(p.pricing.maintenance)}/month</p><p>Billing period: ${date(p.subscription.periodStart)} to ${date(p.subscription.periodEnd)}</p>${p.subscription.cancelAtEnd?notice('Cancellation scheduled for the end of the billing period.'):!admin&&p.subscription.status==='active'?button('Cancel at period end','cancel-maintenance','danger'):''}`)+panel('Quotes',p.quotes.length?p.quotes.map(q=>`<div class="project-item"><div><strong>${esc(q.description)}</strong><small>${money(q.amount)} · ${esc(q.minutes)} additional minutes</small></div>${status(q.status)}${!admin&&q.status==='offered'?actionForm('accept-quote',`<input type="hidden" name="id" value="${q.id}"><label class="checkbox-label"><input type="checkbox" name="confirm" required> I approve this quote</label>`,'Accept quote'):!admin&&q.status==='accepted'?payForm('quote',q.amount,q.id):''}</div>`).join(''):'<p>No quotes.</p>')+(admin?panel('Issue custom quote',actionForm('quote',field('description','Description','','text',false,true)+field('amount','Amount in cents','','number',false,true)+field('minutes','Additional approved minutes','0','number')+select('requestId','Related request (optional)',['None',...p.requests.map(r=>r.id)],'None'),'Issue quote')):'')}
+function maintenance(p,admin){return panel('Monthly allowance',`<div class="split"><div><h2>${remainingAllowance(p)} / ${p.pricing.minutes} min</h2><p>Included time remaining this billing period.</p></div><div><p>Period ends ${date(p.subscription.periodEnd)}.</p>${status(p.subscription.status)}</div></div>`)+(!admin&&p.subscription.status==='active'?panel('New maintenance request',actionForm('maintenance-request',select('category','Category',categories)+field('message','Describe the requested change','','textarea',false,true),'Submit request')):'')+panel('Maintenance requests',p.requests.length?p.requests.map(r=>`<article class="card panel"><div class="toolbar"><strong>${esc(r.category)}</strong><span class="spacer"></span>${status(r.status)}</div><p>${esc(r.message)}</p><p class="subtle">Submitted ${date(r.createdAt)} · ${r.work.reduce((n,w)=>n+w.minutes,0)} minutes recorded</p>${admin&&r.status!=='Completed'?actionForm('work',`<input type="hidden" name="id" value="${r.id}">`+field('minutes','Time spent (minutes)','','number',false,true)+`<label class="checkbox-label"><input type="checkbox" name="complete"> Mark complete</label>`,'Record work')+actionForm('quote',`<input type="hidden" name="requestId" value="${r.id}">`+field('description','Additional work description','','text',false,true)+field('amount','Amount in cents','','number',false,true)+field('minutes','Additional minutes','','number',false,true),'Quote extra work')+actionForm('complete-request',`<input type="hidden" name="id" value="${r.id}"><label class="checkbox-label"><input type="checkbox" name="noCharge" required> Confirm no-charge resolution</label>`,'Complete without charge'):''}</article>`).join(''):'<p>No maintenance requests yet.</p>')}
+function history(p){return panel('Activity history',p.events.length?`<ol class="history">${p.events.map(e=>`<li><time>${date(e.at)} · ${esc(e.role)}</time>${esc(e.message)}</li>`).join('')}</ol>`:'<p>No activity yet.</p>')+panel('Send message',actionForm('message',field('message','Message','','textarea',false,true),'Send message'))}
+function files(p){return panel('Project attachments',`<p>Upload logos, photographs and PDF documents (max 1 MB each in the preview).</p><form data-form="upload"><label class="field">Choose file<input name="file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" required></label><button class="button primary">Upload</button></form><hr>${p.attachments.length?p.attachments.map(f=>`<div class="project-item"><span>${esc(f.name)}</span><button class="button small" data-action="download" data-file="${esc(f.path)}">Download</button></div>`).join(''):'<p>No files uploaded.</p>'}`)}
+function internal(p){const revenue=p.payments.reduce((s,x)=>s+(x.status==='paid'?x.amount:0),0),costs=p.hostingCost+p.otherCost+p.feeCost+p.acquisitionCost;return panel('Profitability',`<div class="stats">${stat('Receipts',money(revenue))}${stat('Recorded costs',money(costs))}${stat('Before labor / tax',money(revenue-costs))}${stat('Time worked',p.minutesWorked+' min')}</div>`+actionForm('costs',`<div class="form-grid">${[['hostingCost','Hosting expense (cents)'],['otherCost','Third-party expenses (cents)'],['feeCost','Processing fees (cents)'],['acquisitionCost','Acquisition expense (cents)'],['minutesWorked','Total time (minutes)']].map(([k,l])=>field(k,l,p[k],'number')).join('')}${field('domainRenewal','Domain renewal',p.domainRenewal,'date')}</div>`,'Update costs'))+panel('Private notes',actionForm('note',field('message','Internal note','','textarea',false,true),'Save note')+p.notes.map(n=>`<p>${esc(n.text)} <small>${date(n.at)}</small></p>`).join(''))+panel('Deployment history',p.deploymentHistory.map(d=>`<p><a href="${link(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.url)}</a> · version ${d.version} · ${date(d.at)}</p>`).join('')||'<p>No production deployment recorded.</p>')+panel('Close project',button('Close project','close-project','danger'))}
+async function projectPage(id){if(!user){main.innerHTML=login();return}const d=await api('projects/'+id);selection=d.project;const p=selection,admin=user.role==='admin',tabs=['Overview','Intake','Billing','Maintenance','Files','Activity',...(admin?['Internal']:[])];if(!tabs.includes(projectTab))projectTab='Overview';const views={Overview:()=>overview(p,admin),Intake:()=>admin&&!p.submitted?notice('Customer has not submitted onboarding.'):intake(p),Billing:()=>billing(p,admin),Maintenance:()=>maintenance(p,admin),Files:()=>files(p),Activity:()=>history(p),Internal:()=>internal(p)};main.innerHTML=shell(`<a href="#dashboard" class="subtle">← All projects</a><div class="dash-header"><div><h1>${esc(p.intake.business||'New website project')}</h1><p>${esc(p.number)} · ${esc(p.customerNumber)}</p></div>${status(p.stage)}</div><div class="tabs" role="navigation" aria-label="Project sections">${tabs.map(t=>`<button data-action="pt-${t}" class="${t===projectTab?'active':''}">${t}</button>`).join('')}</div>${views[projectTab]()}`,'Projects')}
+const policies=()=>pageHeader('Draft service policies','For review before launch. These are not finalized agreements.')+`<section class="section"><div class="container faq">${[['Development and payments','50% deposit before work begins, balance after final approval and before publishing. Scope is up to five standard pages and two reasonable revisions. Additional work requires a quote. Cancellation and refund terms must be finalized in a signed agreement.'],['Maintenance and cancellation','Monthly billing begins after publication with customer authorization. Included minor update time is 15 minutes per billing period and does not roll over. Cancellation is effective at the period end; transfer arrangements and any separately incurred costs will be disclosed.'],['Ownership and third-party services','Customers retain domain ownership. Website handoff, licenses, source ownership, and transfer timelines must be specified in each agreement. Premium integrations and registration fees are separately disclosed.'],['Privacy and security','Collect information required to deliver the website. Limit access, use private file storage, and do not reuse prior business data. Retention, deletion and contact procedures must be finalized before launch.'],['Service expectations','Aim for two to three business days for routine requests. No guaranteed search rankings or uninterrupted availability. Emergency and custom work are separately scoped.']].map(([h,t])=>`<h3>${h}</h3><p>${t}</p>`).join('')}</div></section>`;
+async function render(){const hash=location.hash.slice(1)||'home';document.querySelector('#navigation').classList.remove('open');document.querySelector('#menu-toggle').setAttribute('aria-expanded','false');if(hash.startsWith('project/')){await projectPage(hash.split('/')[1]);return}if(hash==='dashboard'){await dashboard();return}if(hash==='start'&&user){location.hash='#dashboard';return}if(hash.startsWith('demo/')){const [_,slug,section]=hash.split('/');const p=portfolio.find(x=>x.slug===slug);main.innerHTML=p?demoPage(p):pageHeader('Example not found','Return to the portfolio to select a website.');if(section)document.querySelector('#demo-'+section)?.scrollIntoView();return}
+const pages={home,reset:()=>pageHeader('Choose a new password','Enter a strong, unique password.')+`<section class='section'><div class='container'><form class='card auth-box' data-form='reset'>${field('password','New password','','password',false,true)}<button class='button primary'>Update password</button></form></div></section>`,services:()=>pageHeader('Website design and ongoing care','Everything a small business needs to get online, without unnecessary complexity.')+featureSection()+priceSection()+stepsSection()+cta(),portfolio:()=>pageHeader('Our website examples','Fictional examples designed for local businesses.')+portfolioSection(true)+cta(),pricing:()=>pageHeader('Simple, transparent pricing','A clear one-time price and an affordable monthly upkeep plan.')+priceSection()+faqSection(),faq:()=>pageHeader('Your questions, answered.','Learn about our development package, maintenance and process.')+faqSection()+stepsSection(),contact,login,start:login,policies};main.innerHTML=(pages[hash]||home)();window.scrollTo({top:0,behavior:'instant'});document.title=(hash==='home'?'Websites that work for you':hash.charAt(0).toUpperCase()+hash.slice(1))+' | '+config.brand}
+function normalize(form){const b=Object.fromEntries(new FormData(form));for(const input of form.querySelectorAll('input[type=checkbox]'))b[input.name]=input.checked;if(b.requestId==='None')b.requestId='';return b}
+async function doProject(endpoint,body){await api('projects/'+selection.id+'/'+endpoint,body);await projectPage(selection.id)}
+function csv(){const cols=['number','business','email','status','revenue_cents','cost_cents','minutes'];const safe=v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"';const rows=loadedProjects.map(p=>[p.number,p.intake.business,p.customerEmail,p.stage,p.payments.reduce((s,x)=>s+x.amount,0),p.hostingCost+p.otherCost+p.feeCost+p.acquisitionCost,p.minutesWorked].map(safe).join(','));downloadBlob('projects.csv',new Blob([cols.join(',')+'\n'+rows.join('\n')],{type:'text/csv'}))}
+function downloadBlob(name,blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+document.addEventListener('click',async ev=>{const el=ev.target.closest('[data-action]');if(!el||loading)return;const a=el.dataset.action;loading=true;el.disabled=true;try{
+ if(a.startsWith('login-')){user=(await api('login',{role:a.slice(6)})).user;tab='Overview';location.hash='#dashboard'}
+ else if(a==='logout'){if(isDemo())await api('logout',{});else await remoteAuth('logout');user=null;location.hash='#home'}
+ else if(a==='new-project'){const d=await api('projects',{});projectTab='Intake';location.hash='#project/'+d.project.id}
+ else if(a.startsWith('tab-')){tab=a.slice(4);if(location.hash==='#dashboard')await dashboard();else location.hash='#dashboard'}
+ else if(a.startsWith('pt-')){projectTab=a.slice(3);await projectPage(selection.id)}
+ else if(a==='cancel-maintenance'){if(confirm('Schedule cancellation at the end of the current billing period?')){await doProject('cancel-maintenance',{});notify('Cancellation scheduled')}}
+ else if(a==='close-project'){if(confirm('Close this project?'))await doProject('command',{action:'close'})}
+ else if(a==='export')csv()
+ else if(a==='download'){const d=await api('projects/'+selection.id+'/download',{path:el.dataset.file});if(d.url){window.open(d.url,'_blank','noopener,noreferrer')}else downloadBlob(d.name,new Blob([Uint8Array.from(atob(d.data),c=>c.charCodeAt(0))],{type:'application/octet-stream'}))}
+ else if(a==='register'||a==='recover'){main.innerHTML=pageHeader(a==='register'?'Create an account':'Reset password','Enter your email address.')+`<section class="section"><div class="container"><form class="card auth-box" data-form="${a}">${field('email','Email','','email',false,true)}${a==='register'?field('password','Password','','password',false,true):''}<button class="button primary">Continue</button></form></div></section>`}
+ }catch(e){notify(e.message,true)}finally{loading=false;el.disabled=false}});
+document.addEventListener('submit',async ev=>{const f=ev.target;if(!f.matches('[data-form],[data-command]'))return;ev.preventDefault();if(loading)return;loading=true;const submit=ev.submitter;if(submit)submit.disabled=true;try{const b=normalize(f),form=f.dataset.form;
+ if(f.dataset.command){await doProject('command',{action:f.dataset.command,input:b});notify('Saved')}
+ else if(form==='intake'){await doProject('command',{action:submit?.value==='draft'?'save-intake':'submit-intake',input:b});notify(submit?.value==='draft'?'Draft saved':'Onboarding submitted')}
+ else if(form==='checkout'){const result=await api('projects/'+selection.id+'/checkout',b);if(result.checkoutUrl){location.href=result.checkoutUrl;return}await projectPage(selection.id);notify('Simulated payment recorded')}
+ else if(form==='inquiry'){await api('inquiry',b);f.reset();notify(isDemo()?'Fictional inquiry saved':'Inquiry received')}
+ else if(form==='pricing'){config.pricing=(await api('pricing',b)).pricing;await dashboard();notify('Pricing saved')}
+ else if(form==='upload'){const file=f.elements.file.files[0];if(file.size>1e6)throw Error('File must be under 1 MB');const bytes=new Uint8Array(await file.arrayBuffer());let raw='';for(const x of bytes)raw+=String.fromCharCode(x);await doProject('upload',{name:file.name,type:file.type,data:btoa(raw)});notify('Uploaded')}
+ else if(['login','register','recover','reset'].includes(form)){await remoteAuth(form,b);if(form==='login'||form==='reset'){user=(await api('me')).user;location.hash='#dashboard'}else notify(form==='register'?'Check your email to confirm your account':'Check your email for password recovery')}
+ }catch(e){notify(e.message,true)}finally{loading=false;if(submit)submit.disabled=false}});
+document.addEventListener('input',ev=>{if(ev.target.id==='project-search'){const q=ev.target.value.toLowerCase();document.querySelectorAll('[data-search]').forEach(el=>el.hidden=!el.dataset.search.toLowerCase().includes(q))}});
+document.querySelector('#menu-toggle').addEventListener('click',()=>{const nav=document.querySelector('#navigation');const opened=nav.classList.toggle('open');document.querySelector('#menu-toggle').setAttribute('aria-expanded',String(opened))});
+window.addEventListener('hashchange',()=>render().catch(e=>{main.innerHTML=pageHeader('Unable to load',e.message)+`<section class="section"><div class="container"><a class="button" href="#dashboard">Return to dashboard</a></div></section>`}));
+(async()=>{try{config={...config,...await api('config')};document.querySelectorAll('.brand-inline').forEach(e=>e.textContent=config.brand);document.querySelectorAll('#banner').forEach(e=>e.textContent=isDemo()?'Private development preview · Fictional accounts and payments only':'Isolated staging · Sandbox payments only');user=(await api('me')).user}catch(e){notify('Could not connect to the preview service: '+e.message,true)}await render()})()

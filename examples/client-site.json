@@ -1,0 +1,3 @@
+{
+ "id":"fictional-cypress","version":1,"name":"Cypress Lawn Co.","tagline":"Grounds worth coming home to.","description":"Fictional landscaping company demonstration.","industry":"Landscaping","services":["Lawn maintenance","Landscape design","Seasonal cleanup"],"hours":"Monday–Friday, 8 AM–5 PM","serviceArea":"Lafayette area, Louisiana","theme":"landscape","domain":"cypresslawn.example","email":"contact@example.test","demo":true
+}

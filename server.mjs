@@ -1,231 +1,39 @@
-import { createServer } from 'node:http';
-import { readFile, mkdir } from 'node:fs/promises';
-import { DatabaseSync } from 'node:sqlite';
-import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
-import { sources } from './public/sources.js';
-
-const live = process.env.LIVE_MODE === '1';
-const port = Number(process.env.PORT ?? 3000);
-const origin = process.env.APP_ORIGIN ?? `http://localhost:${port}`;
-const key = Buffer.from(process.env.DATA_KEY ?? '', 'base64');
-if (live && (key.length !== 32 || !origin.startsWith('https://') ||
-    !process.env.TWILIO_ACCOUNT_SID || !process.env.TWILIO_AUTH_TOKEN || !process.env.TWILIO_VERIFY_SERVICE_SID)) {
-  throw new Error('Live mode requires an HTTPS APP_ORIGIN, a 32-byte DATA_KEY, and Twilio Verify credentials.');
+import http from 'node:http';import fs from 'node:fs/promises';import path from 'node:path';import {fileURLToPath} from 'node:url';import {randomBytes} from 'node:crypto';
+import {DEFAULTS,createProject,command,customerView,due,recordPayment,stats,DomainError,event} from './supabase/functions/_shared/domain.mjs';
+const ROOT=path.dirname(fileURLToPath(import.meta.url)),PUBLIC=path.join(ROOT,'public');
+const DEMO_USERS={customer:{id:'11111111-1111-4111-8111-111111111111',email:'owner@example.test',role:'customer'},customer2:{id:'22222222-2222-4222-8222-222222222222',email:'another@example.test',role:'customer'},admin:{id:'33333333-3333-4333-8333-333333333333',email:'admin@example.test',role:'admin'}};
+const MIME={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.pdf':'application/pdf'};
+const bad=(message,status=400)=>{throw new DomainError(message,status)};
+export function makeServer({dataDir=path.join(ROOT,'data')}={}){
+ let state={projects:[],pricing:{...DEFAULTS},inquiries:[]},sessions=new Map(),limiter=new Map(),queue=Promise.resolve();
+ const ready=(async()=>{await fs.mkdir(dataDir,{recursive:true,mode:0o700});try{state=JSON.parse(await fs.readFile(path.join(dataDir,'demo.json'),'utf8'))}catch(e){if(e.code!=='ENOENT')throw e} })();
+ const save=async()=>{await fs.writeFile(path.join(dataDir,'demo.tmp'),JSON.stringify(state),{mode:0o600});await fs.rename(path.join(dataDir,'demo.tmp'),path.join(dataDir,'demo.json'))};
+ const send=(res,status,body,type='application/json; charset=utf-8')=>{res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});res.end(type.startsWith('application/json')?JSON.stringify(body):body)};
+ const body=async(req,max=1_500_000)=>{let txt='',size=0;for await(const chunk of req){size+=chunk.length;if(size>max)bad('Request too large',413);txt+=chunk}try{return JSON.parse(txt||'{}')}catch{bad('Invalid JSON')}};
+ const getUser=req=>{const token=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('studio_session='))?.split('=')[1];const session=sessions.get(token);return session&&session.expires>Date.now()?session.user:null};
+ const project=(id,user)=>{const p=state.projects.find(x=>x.id===id);if(!p||(user.role!=='admin'&&p.userId!==user.id))bad('Project not found',404);return p};
+ const api=async(req,res,url)=>{const method=req.method,user=getUser(req);if(method==='POST'){if(req.headers.origin&&req.headers.origin!==('http://'+req.headers.host))bad('Invalid origin',403);const key=req.socket.remoteAddress;const time=Date.now(),r=limiter.get(key)||{count:0,until:time+60000};if(r.until<time){r.count=0;r.until=time+60000}if(++r.count>120)bad('Too many requests',429);limiter.set(key,r)}
+  if(method==='GET'&&url.pathname==='/api/config')return send(res,200,{demo:true,brand:'Bayou Web Studio',pricing:state.pricing});
+  if(method==='GET'&&url.pathname==='/api/me')return send(res,200,{user});
+  if(method==='POST'&&url.pathname==='/api/login'){const b=await body(req);const login=DEMO_USERS[b.role];if(!login)bad('Choose a fictional demo account');const token=randomBytes(32).toString('hex');sessions.set(token,{user:login,expires:Date.now()+8*3600000});res.setHeader('Set-Cookie','studio_session='+token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800');return send(res,200,{user:login})}
+  if(method==='POST'&&url.pathname==='/api/logout'){const token=(req.headers.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith('studio_session='))?.split('=')[1];sessions.delete(token);res.setHeader('Set-Cookie','studio_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');return send(res,200,{ok:true})}
+  if(method==='POST'&&url.pathname==='/api/inquiry'){const b=await body(req);if(!String(b.email||'').includes('@')||!String(b.name||'').trim()||!String(b.message||'').trim())bad('Name, email and message required');state.inquiries.push({id:crypto.randomUUID(),name:String(b.name).slice(0,100),email:String(b.email).slice(0,200),message:String(b.message).slice(0,2000),at:new Date().toISOString()});await save();return send(res,201,{ok:true,demo:true})}
+  if(!user)bad('Sign in required',401);
+  if(method==='GET'&&url.pathname==='/api/projects'){const ps=state.projects.filter(p=>user.role==='admin'||p.userId===user.id);return send(res,200,{projects:user.role==='admin'?ps:ps.map(customerView),stats:user.role==='admin'?stats(ps):null,inquiries:user.role==='admin'?state.inquiries:[]})}
+  if(method==='POST'&&url.pathname==='/api/projects'){if(user.role!=='customer')bad('Customer account required',403);const p=createProject(user,state.pricing);state.projects.unshift(p);await save();return send(res,201,{project:customerView(p)})}
+  if(method==='POST'&&url.pathname==='/api/pricing'){if(user.role!=='admin')bad('Administrator required',403);const b=await body(req);for(const k of Object.keys(DEFAULTS)){if(b[k]===undefined)continue;const n=Number(b[k]);if(!Number.isInteger(n)||n<1||n>(['minutes','revisionRounds'].includes(k)?600:1000000))bad('Invalid price or allowance');state.pricing[k]=n}await save();return send(res,200,{pricing:state.pricing})}
+  const match=url.pathname.match(/^\/api\/projects\/([\w-]+)(?:\/(\w[\w-]*))?$/);if(!match)bad('Not found',404);const p=project(match[1],user);
+  if(method==='GET'&&!match[2])return send(res,200,{project:user.role==='admin'?p:customerView(p)});
+  if(method!=='POST')bad('Method not allowed',405);const b=await body(req);const action=match[2];
+  if(action==='checkout'){if(user.role!=='customer')bad('Customer account required',403);if(b.confirm!==true)bad('Confirm the simulated payment first');const amount=due(p,b.kind,b.quoteId);recordPayment(p,{kind:b.kind,quoteId:b.quoteId,amount,id:'demo_'+crypto.randomUUID()})}
+  else if(action==='cancel-maintenance'){if(user.role!=='customer'||p.subscription.status!=='active')bad('Active customer subscription required',403);p.subscription.cancelAtEnd=true;event(p,'Cancellation scheduled for current period end','customer')}
+  else if(action==='upload'){const name=String(b.name||'').slice(0,150),type=String(b.type||''),data=String(b.data||'');if(!['image/png','image/jpeg','image/webp','application/pdf'].includes(type)||!/^[A-Za-z0-9+/=]+$/.test(data))bad('Only PNG, JPEG, WebP or PDF files are allowed');const buffer=Buffer.from(data,'base64');if(buffer.length>1000000||!buffer.length)bad('File must be under 1 MB');const magic=(type==='image/png'&&buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))||(type==='image/jpeg'&&buffer[0]===255&&buffer[1]===216)||(type==='image/webp'&&buffer.toString('ascii',0,4)==='RIFF'&&buffer.toString('ascii',8,12)==='WEBP')||(type==='application/pdf'&&buffer.toString('ascii',0,5)==='%PDF-');if(!magic)bad('File content does not match its type');const file=crypto.randomUUID();await fs.mkdir(path.join(dataDir,'uploads'),{recursive:true,mode:0o700});await fs.writeFile(path.join(dataDir,'uploads',file),buffer,{mode:0o600});command(p,'attachment',{name,path:file},user.role)}
+  else if(action==='download'){const f=p.attachments.find(a=>a.path===b.path);if(!f)bad('Attachment missing',404);const data=await fs.readFile(path.join(dataDir,'uploads',f.path));return send(res,200,{name:f.name,data:data.toString('base64')})}
+  else {if(b.action==='attachment')bad('Use the upload endpoint',403);command(p,b.action,b.input,user.role)}
+  await save();return send(res,200,{project:user.role==='admin'?p:customerView(p)});
+ };
+ return http.createServer(async(req,res)=>{try{await ready;const url=new URL(req.url,'http://localhost');if(url.pathname.startsWith('/api/')){const work=queue.then(()=>api(req,res,url));queue=work.catch(()=>{});await work;return}
+ if(req.method!=='GET')bad('Method not allowed',405);const route=url.pathname==='/'?'/index.html':url.pathname;const filename=path.resolve(PUBLIC,'.'+route);if(!filename.startsWith(PUBLIC+path.sep))bad('Not found',404);const data=await fs.readFile(filename);send(res,200,data,MIME[path.extname(filename)]||'application/octet-stream');
+ }catch(e){if(!res.headersSent)send(res,e.status|| (e.code==='ENOENT'?404:500),{error:e instanceof DomainError?e.message:e.code==='ENOENT'?'Not found':'Unexpected server error'});else res.end()}});
 }
-if (live) await mkdir('data', { recursive:true, mode:0o700 });
-const db = new DatabaseSync(live ? 'data/workspaces.sqlite' : ':memory:');
-db.exec('PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS workspaces (id TEXT PRIMARY KEY, payload TEXT NOT NULL, expires INTEGER NOT NULL);');
-const save = db.prepare('INSERT OR REPLACE INTO workspaces VALUES (?, ?, ?)');
-const get = db.prepare('SELECT payload FROM workspaces WHERE id=? AND expires>?');
-const remove = db.prepare('DELETE FROM workspaces WHERE id=?');
-const purge = db.prepare('DELETE FROM workspaces WHERE expires<=?');
-setInterval(() => purge.run(Date.now()), 60_000).unref();
-
-const encryptionKey = live ? key : randomBytes(32);
-const fingerprint = value => createHash('sha256').update(encryptionKey).update(value).digest('hex');
-const digest = value => createHash('sha256').update(value).digest('hex');
-function seal(state, id) {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv('aes-256-gcm', encryptionKey, iv);
-  cipher.setAAD(Buffer.from(id));
-  return Buffer.concat([iv, cipher.update(JSON.stringify(state)), cipher.final(), cipher.getAuthTag()]).toString('base64');
-}
-function unseal(payload, id) {
-  const data = Buffer.from(payload, 'base64');
-  const decipher = createDecipheriv('aes-256-gcm', encryptionKey, data.subarray(0,12));
-  decipher.setAAD(Buffer.from(id));
-  decipher.setAuthTag(data.subarray(-16));
-  return JSON.parse(Buffer.concat([decipher.update(data.subarray(12,-16)),decipher.final()]));
-}
-const ttl = 24 * 3600_000;
-const empty = () => ({ listings:[], verified:false });
-const demoListings = () => sources.map((source, i) => ({
-  id:randomUUID(), source:source.id, url:`https://example.invalid/demo/${source.id}`,
-  status:'Needs Review', confidence:i ? 'Possible' : 'Likely',
-  evidence:i ? ['Name','City'] : ['Name','Age','Phone ending in 0100']
-}));
-const publicState = state => ({
-  demo:!live, verified:state.verified, pending:state.pending?.expires > Date.now(), listings:state.listings
-});
-
-class RequestError extends Error {
-  constructor(message, status=400) { super(message); this.status=status; }
-}
-function requireInput(condition, message, status) {
-  if (!condition) throw new RequestError(message,status);
-}
-async function readBody(req) {
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of req) {
-    size += chunk.length;
-    requireInput(size <= 8192,'Request is too large.',413);
-    chunks.push(chunk);
-  }
-  try { return JSON.parse(Buffer.concat(chunks)) ?? {}; }
-  catch { throw new RequestError('Invalid request.'); }
-}
-const rateLimits = new Map();
-setInterval(() => {
-  for (const [id,entry] of rateLimits) if (entry.until <= Date.now()) rateLimits.delete(id);
-},60_000).unref();
-function rate(id, max, duration) {
-  const now = Date.now();
-  const previous = rateLimits.get(id);
-  const entry = previous?.until > now ? previous : { count:0, until:now+duration };
-  requireInput(entry.count < max,'Too many attempts. Please try again later.',429);
-  if (!rateLimits.has(id) && rateLimits.size >= 10000) throw new RequestError('Please try again later.',429);
-  entry.count++;
-  rateLimits.set(id,entry);
-}
-async function verifySms(resource, params) {
-  const { TWILIO_ACCOUNT_SID:account, TWILIO_AUTH_TOKEN:token, TWILIO_VERIFY_SERVICE_SID:service } = process.env;
-  const result = await fetch(`https://verify.twilio.com/v2/Services/${service}/${resource}`, {
-    method:'POST', signal:AbortSignal.timeout(8000),
-    headers:{ Authorization:'Basic '+Buffer.from(account+':'+token).toString('base64') },
-    body:new URLSearchParams(params)
-  });
-  if (resource === 'VerificationCheck' && [400,404].includes(result.status)) return false;
-  requireInput(result.ok,'SMS verification is temporarily unavailable.',503);
-  return resource === 'Verifications' || (await result.json()).status === 'approved';
-}
-function addListing(state, input) {
-  requireInput(state.listings.length < 12,'This workspace already has 12 listings.');
-  let url;
-  try { url = new URL(input.url); } catch { throw new RequestError('Enter a valid listing URL.'); }
-  const source = sources.find(source => ['www.'+source.domain,source.domain].includes(url.hostname));
-  requireInput(source && url.protocol==='https:' && !url.username && !url.password && !url.port &&
-    (source.id==='fast' ? /^\/(?:[^/]+\/){1,}[^/]+\/?$/.test(url.pathname) : /^\/records\/(?:people|person)\/.+/i.test(url.pathname)),'Enter a supported HTTPS profile link from a people search site.');
-  url.search = '';
-  url.hash = '';
-  url.hostname = source.domain;
-  requireInput(url.href.length <= 1000,'The listing URL is too long.');
-  if (!state.listings.some(item => item.url === url.href)) state.listings.push({
-    id:randomUUID(),source:source.id,url:url.href,status:'Needs Review',confidence:'Manual match',evidence:['Listing provided by you']
-  });
-}
-async function mutate(state, action, input, client) {
-  if (action==='demo') {
-    requireInput(!live,'Demo is unavailable in live mode.',404);
-    return { verified:true,listings:demoListings() };
-  }
-  if (action==='scan') {
-    requireInput(!state.verified,'This workspace has already been verified.');
-    requireInput(input.agree===true,'Confirm that these details belong to you.');
-    const name = String(input.name ?? '').trim();
-    const dob = String(input.dob ?? '');
-    const date = new Date(dob+'T00:00:00Z');
-    requireInput(name.length>=2 && name.length<=100 && /^\d{4}-\d{2}-\d{2}$/.test(dob) &&
-      Number.isFinite(+date) && date.toISOString().slice(0,10)===dob && +date < Date.now(),'Enter your name and a valid date of birth.');
-    const phone = String(input.phone ?? '').replace(/[\s().-]/g,'');
-    requireInput(/^\+1[2-9]\d{9}$/.test(phone),'Enter a US phone number beginning with +1.');
-    rate('sms-ip:'+client,5,3600_000);
-    rate('sms-phone:'+fingerprint(phone),3,3600_000);
-    if (live) await verifySms('Verifications',{ To:phone, Channel:'sms' });
-    state.pending={ phone, expires:Date.now()+600_000 };
-    return state;
-  }
-  if (action==='verify') {
-    const code = String(input.code ?? '');
-    requireInput(state.pending?.expires > Date.now() && /^\d{6}$/.test(code),'Enter a current six digit code.');
-    rate('check:'+fingerprint(state.pending.phone),5,600_000);
-    const approved = live ? await verifySms('VerificationCheck',{ To:state.pending.phone,Code:code }) : code==='123456';
-    requireInput(approved,'The code could not be verified.');
-    return { verified:true,listings:live ? [] : demoListings() };
-  }
-  requireInput(state.verified,'Verify your phone first.',403);
-  if (action==='add') { addListing(state,input); return state; }
-  if (action==='submit') {
-    requireInput(input.agree===true && Array.isArray(input.ids) && input.ids.length>0 && input.ids.length<=12,'Select listings and authorize the request.');
-    for (const id of new Set(input.ids)) {
-      const item = state.listings.find(item => item.id===id);
-      if (item?.status==='Ready to Submit') {
-        item.status=live ? 'Action Needed' : 'Submitted';
-        if (!live) {
-          item.submittedAt=new Date().toISOString();
-          item.reference='DEMO-'+item.id.slice(0,8).toUpperCase();
-        }
-      }
-    }
-    return state;
-  }
-  const item = state.listings.find(item => item.id===input.id);
-  requireInput(item,'Listing not found.',404);
-  if (action==='confirm' && item.status==='Needs Review') item.status='Ready to Submit';
-  else if (action==='dismiss' && item.status==='Needs Review') state.listings=state.listings.filter(row=>row.id!==item.id);
-  else if (action==='manual' && item.status==='Action Needed') {
-    item.status='Submitted';
-    item.submittedAt=new Date().toISOString();
-    item.reported=true;
-    item.reference=String(input.reference ?? '').trim().slice(0,120);
-  } else if (action==='recheck' && (item.status==='Submitted' || item.status==='Still Listed')) {
-    if (!live && item.reference?.startsWith('DEMO-')) {
-      item.status='Removal Verified';
-      item.checkedAt=new Date().toISOString();
-    } else {
-      requireInput(['listed','missing','unavailable'].includes(input.outcome),'Choose an observation.');
-      item.status=input.outcome==='listed' ? 'Still Listed' : 'Submitted';
-      item.observation=input.outcome;
-      item.checkedAt=new Date().toISOString();
-    }
-  } else throw new RequestError('That action is unavailable for this listing.',409);
-  return state;
-}
-
-const assets = new Map(await Promise.all([
-  ['/', 'index.html','text/html'], ['/style.css','style.css','text/css'],
-  ['/app.js','app.js','text/javascript'], ['/sources.js','sources.js','text/javascript']
-].map(async ([url,file,type]) => [url,{ body:await readFile(new URL('./public/'+file,import.meta.url)),type }])));
-const busy = new Set();
-const server = createServer(async (req,res) => {
-  res.setHeader('Cache-Control','no-store');
-  res.setHeader('Referrer-Policy','no-referrer');
-  res.setHeader('X-Content-Type-Options','nosniff');
-  res.setHeader('Content-Security-Policy',"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
-  if (live) res.setHeader('Strict-Transport-Security','max-age=31536000');
-  const json = (status,value) => {
-    res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});
-    res.end(JSON.stringify(value));
-  };
-  const url = req.url;
-  if (req.method==='GET' && assets.has(url)) {
-    const asset=assets.get(url);
-    res.writeHead(200,{'Content-Type':asset.type+'; charset=utf-8'});
-    res.end(asset.body);
-    return;
-  }
-  if (url!=='/api/workspace') return json(404,{ error:'Page not found.' });
-  const established = /(?:^|;\s*)offline_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1];
-  const token = established ?? randomBytes(32).toString('hex');
-  const id = digest(token);
-  const cookie = (value,maxAge) => `offline_session=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${live?'; Secure':''}`;
-  let locked = false;
-  try {
-    const row = get.get(id,Date.now());
-    const state = row ? unseal(row.payload,id) : empty();
-    if (req.method==='GET') {
-      if (!established) res.setHeader('Set-Cookie',cookie(token,86400));
-      return json(200,publicState(state));
-    }
-    requireInput(req.method==='POST' && req.headers.origin===origin &&
-      req.headers['content-type']?.split(';')[0]==='application/json' && established,'Request rejected.',403);
-    requireInput(!busy.has(id),'Another change is in progress. Try again.',409);
-    busy.add(id);
-    locked=true;
-    const input = await readBody(req);
-    if (input.action==='delete') {
-      remove.run(id);
-      res.setHeader('Set-Cookie',cookie('',0));
-      return json(200,publicState(empty()));
-    }
-    const stateAfter = await mutate(state,input.action,input,req.socket.remoteAddress);
-    save.run(id,seal(stateAfter,id),stateAfter.pending?.expires ?? Date.now()+ttl);
-    res.setHeader('Set-Cookie',cookie(token,86400));
-    return json(200,publicState(stateAfter));
-  } catch (error) {
-    return json(error.status ?? 503,{ error:error.status ? error.message : 'The service is temporarily unavailable.' });
-  } finally {
-    if (locked) busy.delete(id);
-  }
-});
-server.listen(port,process.env.BIND_HOST ?? '127.0.0.1',()=>console.log('Offline Delete is listening on port '+port));
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){const port=Number(process.env.PORT||3000);makeServer().listen(port,'127.0.0.1',()=>console.log('Fictional local sandbox only: http://127.0.0.1:'+port))}

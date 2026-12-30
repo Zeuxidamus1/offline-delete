@@ -1,0 +1,3 @@
+import fs from 'node:fs/promises';import path from 'node:path';import crypto from 'node:crypto';
+const dir=process.argv[2];if(!dir)throw Error('Provide a version directory');const manifest=JSON.parse(await fs.readFile(path.join(dir,'manifest.json'),'utf8'));
+for(const [name,expected] of Object.entries(manifest.files)){if(!/^[\w.-]+$/.test(name))throw Error('Invalid manifest path');const data=await fs.readFile(path.join(dir,name));const digest=crypto.createHash('sha256').update(data).digest('hex');if(digest!==expected)throw Error('Integrity mismatch: '+name)}console.log('Verified client version',manifest.client,manifest.version);

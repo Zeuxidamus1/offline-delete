@@ -1,33 +1,47 @@
-# Offline Delete
+# Bayou Web Studio (working name)
 
-Offline Delete helps users review and track requests to remove their own listings from FastPeopleSearch and FamilyTreeNow.
+An isolated business pivot to website design and maintenance for small businesses. **Development and staging only; not an approved public launch.** The original branch and legacy data are preserved.
 
-## Run the demo
+## Run the fictional preview
 
-Use Node.js 24 or later. Run `npm start` and open http://localhost:3000. Choose **Load Fictional Matches**, or enter fictional details with a US phone number and use code `123456`. Confirm a match, select it, authorize the simulated request, then run a demo recheck. The demo stores data in memory and sends no SMS or removal requests. Run `npm test` to exercise the HTTP workflow.
+Requires Node.js 24+; there are no dependencies for the local preview.
 
-## Run guided opt-outs
+```sh
+npm ci
+npm test
+npm start
+```
 
-Set these environment variables before running `npm start`:
+Open http://127.0.0.1:3000. Use **Client login** to switch between two fictional customers and a fictional administrator. Complete a project as a customer, then send a preview and record its publication as the administrator, then activate maintenance as the customer. The demo binds to loopback only, stores fictional data in ignored `data/`, and does not charge cards, send email, or deploy websites. Do not enter real customer data. Use a different data directory in tests.
 
-- `LIVE_MODE=1`
-- `APP_ORIGIN=https://your-domain.example` with no trailing slash
-- `DATA_KEY` to a base64 encoded 32 byte secret generated with `openssl rand -base64 32`
-- `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_VERIFY_SERVICE_SID` from your Twilio Verify account
+## Commercial model
 
-Place the app behind an HTTPS reverse proxy. It binds to loopback by default. Set `PORT` as needed. Keep the service in a single process with a private persistent volume for `data/`. Keep the key outside the repository and configure the proxy to omit request bodies, cookies, and referrers from logs. Trial accounts may require verified recipients.
+- $499 one-time development; $249.50 deposit and $249.50 after approval but before publication.
+- Up to five standard pages and two reasonable revision rounds.
+- $19.99 per month after the site launches, with explicit consent; 15 minutes included monthly, no rollover.
+- Extras are quoted and accepted before payment/work. New projects use configurable prices; existing projects preserve the agreed amount.
+- Customers own their domains; domain fees and premium integrations are extra.
 
-After phone verification, users search the brokers directly, add the exact profile links, confirm their own records, and complete the linked official opt-out forms. Authorization opens the reporting checklist. A user can record a confirmation reference and check the exact listing later. Manual observations and reported submissions are labeled as such. Broker lookups, form submissions, email, and removal verification are simulated only in the demo. Live automation needs a source-specific permitted integration and is currently disabled for both sources.
+The public site, six fictional portfolio examples, admin dashboard, customer dashboard and project/maintenance workflow are in `public/`. The central state machine and limits are in `supabase/functions/_shared/domain.mjs`. The local HTTP server and test harness share those rules. The sandbox UI uses a temporary brand and placeholders; final name, domain, support details, service agreement and pricing for extras require business approval.
 
-- FastPeopleSearch uses its removal form and a follow-up email. [Removal form](https://www.fastpeoplesearch.com/removal) and [Louisiana Judicial College walkthrough](https://lajudicialcollege.org/Judicial%20Security.pdf).
-- FamilyTreeNow uses a privacy request with CAPTCHA and email verification. [Opt-out page](https://www.familytreenow.com/optout) and [documented walkthrough](https://support.norton.com/sp/tr/tr/home/current/solutions/v2023040613553951).
+## Staging
 
-## Data handling
+Eight new service-only tables, an isolated private Storage bucket, rate limiting and atomic billing event processing have been added to the existing **Privacy Ducks Staging** database, without modifying the legacy tables or copying legacy accounts. The SQL is in `supabase/sql/`; do not reapply these files to the same staging environment. `studio-api` and `studio-webhook` have been deployed under new names; they are intentionally locked until the separate studio configuration is supplied. All database operations use the verified identity and project ownership; admins must have MFA level 2. No customer account is automatically added to the new allowlist.
 
-The name and date of birth are validated and discarded. City and state are guidance for manual matching. The pending SMS session stores the phone temporarily and expires after ten minutes. Verification sends the phone and code to Twilio. The application encrypts SQLite payloads with AES-256-GCM and uses a random HttpOnly browser session cookie. Workspaces and listings expire after 24 hours without an update. Users can delete their workspace earlier. A session is tied to the original browser and does not support sign-in recovery or cross-device access.
+Stripe is disabled without a separate sandbox key and webhook secret; the code rejects live keys/events. Never use the old live account for testing. The local simulation does not constitute a real Stripe integration test. See [launch checklist](docs/LAUNCH_CHECKLIST.md) and [audit](docs/AUDIT.md).
 
-## GitHub Pages
+## Generate independent customer websites
 
-Offline Delete uses Supabase Auth with GitHub OAuth and PKCE. First-time authorization creates an account. The deployed site contains sign-in, sign-out, and an empty authenticated homepage.
+```sh
+node scripts/build-client.mjs examples/client-site.json
+node scripts/verify-client.mjs client-builds/fictional-cypress/v1
+```
 
-Set the GitHub OAuth callback to the Supabase project's `/auth/v1/callback` URL. In Supabase, enable the GitHub provider, configure its client ID and secret, and allowlist `https://zeuxidamus1.github.io/offline-delete/`. Keep the client secret in Supabase. The Pages build bundles only the project's publishable Supabase key.
+The exporter creates a separate version directory with four responsive HTML pages, CSS, and SHA-256 integrity manifest. Increment the version to create a new backup; do not overwrite previous versions. The demo contact form is disabled. A real export requires an explicitly configured HTTPS contact endpoint and valid domain; the endpoint owner must confirm delivery/anti-spam behavior. Deploy the verified output using an approved commercial host, retain the previous version for rollback, then record the verified website URL in the admin dashboard. Provider-specific automated upload, DNS, monitoring, and rollback execution still require a hosting provider connection.
+
+## Important
+
+- Never deploy the old main branch or this staging branch to an existing customer-facing domain as part of testing.
+- Never add real customer data or secrets to this public repository.
+- Do not use the old business's email or user records to operate the replacement service.
+- Use draft policies only for review; obtain legal and tax review before accepting customers.

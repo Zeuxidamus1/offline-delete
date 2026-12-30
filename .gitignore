@@ -3,5 +3,7 @@
 !.env.example
 data/
 node_modules/
-
-pages-dist/
+playwright-report/
+test-results/
+*.zip
+client-builds/
