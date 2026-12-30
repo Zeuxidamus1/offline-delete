@@ -25,7 +25,7 @@
 - Do not switch to live mode until user approves and go-live review passes.
 
 ## Hosting and maintenance
-- Pick a commercial static hosting provider; create a separate project/site per client.
+- Cloudflare Pages is the proposed commercial static hosting provider (confirm managed-client terms and account arrangement before launch). See [hosting decision and operating budget](HOSTING.md). Local fictional-only upload preparation and integrity tests are implemented; provider account, private preview access, and actual deployment are outstanding. Create a separate project/site per client.
 - Configure automated deployment, TLS, custom domain validation, verified contact form handler, availability/performance checks, and rollback to prior verified artifact.
 - Test real website contact delivery, backup restoration, website transfer, certificate renewal and monitoring alert delivery.
 - Configure new transactional email sender and a durable outbox delivery worker with retries, dedupe and minimal personal data. Old Gmail configuration must not send replacement-business mail.

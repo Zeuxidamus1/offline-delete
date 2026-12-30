@@ -7,3 +7,5 @@ playwright-report/
 test-results/
 *.zip
 client-builds/
+
+hosting-artifacts/

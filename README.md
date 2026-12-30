@@ -39,7 +39,7 @@ node scripts/build-client.mjs examples/client-site.json
 node scripts/verify-client.mjs client-builds/fictional-cypress/v1
 ```
 
-The exporter creates a separate version directory with four responsive HTML pages, CSS, and SHA-256 integrity manifest. Increment the version to create a new backup; do not overwrite previous versions. The demo contact form is disabled. A real export requires an explicitly configured HTTPS contact endpoint and valid domain; the endpoint owner must confirm delivery/anti-spam behavior. Deploy the verified output using an approved commercial host, retain the previous version for rollback, then record the verified website URL in the admin dashboard. Provider-specific automated upload, DNS, monitoring, and rollback execution still require a hosting provider connection.
+The exporter creates a separate version directory with four responsive HTML pages, CSS, and SHA-256 integrity manifest. Increment the version to create a new backup; do not overwrite previous versions. The demo contact form is disabled. A real export requires an explicitly configured HTTPS contact endpoint and valid domain; the endpoint owner must confirm delivery/anti-spam behavior. Deploy the verified output using an approved commercial host, retain the previous version for rollback, then record the verified website URL in the admin dashboard. The proposed host is Cloudflare Pages. Prepare a verified, fictional-only staging upload using `node scripts/prepare-hosting.mjs client-builds/fictional-cypress/v1`. Read [hosting and operating budget](docs/HOSTING.md) for the approval gates and cost model. Provider-side upload, DNS, monitoring, rollback, and independent offsite backup execution still require an approved hosting connection.
 
 ## Important
 
