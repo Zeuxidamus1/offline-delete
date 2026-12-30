@@ -71,3 +71,25 @@ These balances are before owner's labor, tax, insurance, legal costs, software n
 - https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits
 
 No hosting account is connected, no production resources created, no DNS changed, no charges authorized, and no provider-side deployment or restoration tested yet.
+
+## Pilot preparation — 2026-12-30
+
+All six fictional portfolio concepts now export independently with web-optimized illustrative generated photography, service details and working internal navigation. No demonstration accepts contacts or appointments. Keep the photography identified as illustrative; do not represent sample sites as completed client projects.
+
+From the staging branch, use:
+```sh
+node scripts/build-portfolio.mjs client-builds 2
+node scripts/prepare-hosting.mjs client-builds/fictional-cypress/v2
+node scripts/restore-release.mjs hosting-artifacts/fictional-cypress/v2 restored-cypress
+```
+Use a fresh version and destination each time. The prepared upload folder contains only verified public demo files and safety headers. The restore command checks all release hashes and refuses to overwrite existing folders. Local automated testing serves the restored demo and checks every page and asset. This verifies local release integrity and restoration, not Cloudflare delivery, access control, uptime alerts, or an independent offsite backup service. Those remain launch gates after provider account connection.
+
+### Pilot checklist
+
+- Create a dedicated Cloudflare account; enable MFA and verify account/managed-client terms. Do not use the old privacy-business domain.
+- Confirm control of parishdigital.net before any DNS changes; review the registrar, renewal cost and existing DNS/MX first.
+- Make a dedicated fictional staging Pages project; restrict preview access before any real customer information is uploaded.
+- Upload the verified Cypress demo release, confirm HTTPS, check pages and assets and independently confirm authentication restrictions.
+- Put the verified release in private offsite backup storage. Restore a fresh release and compare hashes, then test rollback on the staging deployment.
+- Configure an external HTTPS availability monitor with failure threshold and verified alert destination; simulate an outage on staging only. Record date, recovery time, cost and delivery result. Never promise 24/7 owner support.
+- Once production payment, database, contact form, email, permissions, cancellation and published-domain checks pass, launch a limited 3–5 customer pilot with approval.

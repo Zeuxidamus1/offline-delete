@@ -47,3 +47,5 @@ The exporter creates a separate version directory with four responsive HTML page
 - Never add real customer data or secrets to this public repository.
 - Do not use the old business's email or user records to operate the replacement service.
 - Use draft policies only for review; obtain legal and tax review before accepting customers.
+
+The [pilot checklist and hosting plan](docs/HOSTING.md) covers independent demo generation, staged file verification and local backup restoration. The [first-customer plan](docs/PILOT_SALES.md) contains a draft outreach message and workload limits; no outreach has been sent.

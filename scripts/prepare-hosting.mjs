@@ -4,7 +4,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
-const allowedFiles = ['about.html', 'contact.html', 'index.html', 'services.html', 'site.css'];
+const allowedFiles = ['about.html', 'contact.html', 'index.html', 'portfolio-photos.webp', 'services.html', 'site.css'];
 const digest = contents => crypto.createHash('sha256').update(contents).digest('hex');
 
 export async function prepareHosting(versionDir, outputRoot) {
