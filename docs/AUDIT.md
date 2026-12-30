@@ -22,8 +22,12 @@ Stripe connector exposed only a live Privacyducks account. No Stripe writes, cha
 - Maintenance payment gate, no-rollover allowance, accepted and paid quote for excess time, renewal idempotency.
 - Customer isolation, unauthenticated access, administrator-only actions and private notes, duplicate payments, invalid upload types, fixed project pricing, invalid URL checks.
 - Node project source syntax checks, independent static website build and manifest hash verification.
-- Headless visual browser launch attempted; the environment's Chromium executable is missing. No claim of a completed rendered browser, mobile, or accessibility audit.
+- Headless local Chromium was unavailable, but the managed browser subsequently rendered the owner-only preview. Verified desktop homepage, client onboarding, simulated $249.50 deposit, administrator dashboard receipts and project status, and preview submission advancing to customer review. The deployed URL is owner-only and redirects unauthenticated browser sessions to ChatGPT sign-in. Full mobile, accessibility and cross-browser audits remain outstanding.
 
 ## Staging limitations
 
 Edge Functions were uploaded successfully; actual authenticated invocation, provider signature delivery, live DNS/hosting, email, and remote end-to-end tests have not been completed. Do not treat deployed function status as integration verification. A separate sandbox Stripe account, authorized test accounts, a staging origin and MFA are required. The notification queue exists but its mail transport and recurring scheduled jobs are not configured. Only use synthetic data until staging has passed its production-like security and integration checks.
+
+## Owner-only review version
+
+https://bayou-web-studio-sandbox.jrusso332623.chatgpt.site is a separately hosted, private fictional demonstration using the same UI and shared business rules. Demo state and uploads stay in the browser; it is not connected to the staging database, Stripe, or email. Do not enter real customer or payment data. The original GitHub main branch remains unchanged.
